@@ -72,6 +72,10 @@ def test_repo_name_for_bare_and_dotgit_paths(tmp_path):
     Repo.init(bare, bare=True)
     assert _repo_name(Repo(str(bare))) == "bare"
 
+    bare_plain = tmp_path / "mirror"
+    Repo.init(bare_plain, bare=True)
+    assert _repo_name(Repo(str(bare_plain))) == "mirror"
+
     worktree = tmp_path / "proj"
     worktree.mkdir()
     repo = make_repo(worktree)

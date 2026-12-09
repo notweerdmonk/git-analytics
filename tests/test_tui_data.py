@@ -247,3 +247,9 @@ def test_history_series_are_empty_safe():
 
         assert names == []
         assert rows == []
+
+
+def test_legend_markup_escapes_author_names():
+    legend = legend_markup(["A[red]B"], [1], {"A[red]B": "#8ce99a"})
+
+    assert "\\[red]" in legend

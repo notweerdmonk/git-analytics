@@ -6,6 +6,8 @@ never raise on missing sections: an empty payload yields empty series.
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from rich.markup import escape
+
 # Canonical order/colors copied from the web (static/js/git-analytics.js).
 COMMIT_TYPE_ORDER = ("feature", "fix", "docs", "style", "refactor", "test", "chore", "wip", "merge", "unknown")
 COMMIT_TYPE_COLORS = {
@@ -146,7 +148,7 @@ def legend_markup(names: List[str], values: List[int], colors: Dict[str, str]) -
     if not total:
         return "no data"
     return "\n".join(
-        f"[{colors[name]}]●[/] {name} {value:,} ({value * 100 / total:.0f}%)"
+        f"[{colors[name]}]●[/] {escape(name)} {value:,} ({value * 100 / total:.0f}%)"
         for name, value in zip(names, values)
     )
 

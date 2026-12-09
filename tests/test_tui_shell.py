@@ -330,3 +330,32 @@ async def test_footer_endpoint_width_is_bounded_at_minimum_size():
         await settle(app, pilot)
 
         assert app.query_one("#footer-endpoint").region.width <= 60
+
+
+@pytest.mark.asyncio
+async def test_error_message_with_brackets_renders_literally():
+    provider = FakeProvider(error=ProviderError("failed [bad] path"))
+    app = GitAnalyticsApp(ENDPOINT, provider)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot)
+
+        assert app.query_one("#error").display is True
+        assert "[bad]" in str(app.query_one("#error-message").render())
+
+
+@pytest.mark.asyncio
+async def test_footer_endpoint_with_brackets_renders_literally():
+    endpoint = Endpoint("uds", path="/tmp/repo[red]evil.sock")
+    app = GitAnalyticsApp(endpoint, FakeProvider())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot)
+
+        assert "[red]evil" in str(app.query_one("#footer-endpoint").render())
+
+
+def test_range_expanded_is_false_before_mount():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    assert app._range_expanded() is False

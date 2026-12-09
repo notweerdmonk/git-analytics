@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from rich.markup import escape
 from textual.containers import Vertical
 from textual.widgets import LoadingIndicator, Static
 
@@ -18,7 +19,7 @@ class ErrorPane(Vertical):
         yield Static("Press R to retry.", id="error-hint")
 
     def show(self, message: str) -> None:
-        self.query_one("#error-message", Static).update(message)
+        self.query_one("#error-message", Static).update(escape(message))
 
 
 class TooSmall(Static):
