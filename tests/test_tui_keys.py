@@ -73,7 +73,7 @@ async def test_jk_move_the_sidebar_cursor_without_switching_views():
 
 
 @pytest.mark.asyncio
-async def test_l_is_navigation_in_the_sidebar_but_a_mnemonic_elsewhere():
+async def test_l_cycles_in_pane_but_is_a_mnemonic_from_the_header():
     app = GitAnalyticsApp(ENDPOINT, FakeProvider())
 
     async with app.run_test(size=(160, 48)) as pilot:
@@ -84,11 +84,16 @@ async def test_l_is_navigation_in_the_sidebar_but_a_mnemonic_elsewhere():
         sidebar.focus()
         await pilot.pause()
 
+        # In the sidebar pane `l` cycles elements (only the ListView
+        # itself): focus stays, no view switch.
         await pilot.press("l")
         await pilot.pause()
+        assert app.focused is sidebar
         assert app.active_view == "overview"
 
-        app.query_one("#view-overview").focus()
+        # From the header (outside both panes) `l` keeps its mnemonic.
+        select = app.query_one("#range", Select)
+        select.focus()
         await pilot.pause()
 
         await pilot.press("l")
@@ -178,7 +183,7 @@ async def test_shift_s_shows_and_focuses_the_sidebar():
 
 
 @pytest.mark.asyncio
-async def test_hjkl_navigate_the_contributions_table():
+async def test_jk_move_table_cursor_hl_cycle_pane_focus():
     app = GitAnalyticsApp(ENDPOINT, FakeProvider())
 
     async with app.run_test(size=(160, 48)) as pilot:
@@ -195,21 +200,24 @@ async def test_hjkl_navigate_the_contributions_table():
         await pilot.pause()
         assert tuple(table.cursor_coordinate) == (0, 0)
 
-        await pilot.press("l")
-        await pilot.pause()
-        assert tuple(table.cursor_coordinate) == (0, 1)
-
+        # j/k keep their Q12a cursor meaning inside the table.
         await pilot.press("j")
-        await pilot.pause()
-        assert tuple(table.cursor_coordinate) == (1, 1)
-
-        await pilot.press("h")
         await pilot.pause()
         assert tuple(table.cursor_coordinate) == (1, 0)
 
         await pilot.press("k")
         await pilot.pause()
         assert tuple(table.cursor_coordinate) == (0, 0)
+
+        # l/h now cycle focus within the pane instead of moving the cursor.
+        await pilot.press("l")
+        await pilot.pause()
+        assert app.focused is not table
+        assert tuple(table.cursor_coordinate) == (0, 0)
+
+        await pilot.press("h")
+        await pilot.pause()
+        assert app.focused is table
 
 
 @pytest.mark.asyncio
@@ -229,7 +237,7 @@ async def test_open_range_menu_gates_app_actions():
         sidebar = app.query_one("#sidebar", ListView)
         assert select.expanded is True
 
-        for key in ("a", "o", "c", "2", "R", "s", "S", "?", "ctrl+t", "ctrl+c", "q", "r"):
+        for key in ("a", "o", "c", "2", "R", "s", "S", "?", "space", "ctrl+space", "h", "l", "ctrl+c", "q", "r"):
             await pilot.press(key)
             await pilot.pause()
             assert select.expanded is True, key

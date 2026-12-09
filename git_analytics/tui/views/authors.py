@@ -1,5 +1,6 @@
 """Authors view: churn bars, braille donuts, per-author accordion, table."""
 
+import asyncio
 from typing import Any, Dict, List
 
 from textual import work
@@ -111,8 +112,11 @@ class AuthorsView(BaseView):
     async def _fill_accordion(self, payload: Dict[str, Any], names: List[str], colors: Dict[str, str]) -> None:
         container = self.query_one("#authors-accordion", Vertical)
         # Await the prune: mounting before it completes reuses the author-N
-        # ids that are still registered and raises DuplicateIds.
-        await container.remove_children()
+        # ids that are still registered and raises DuplicateIds. Shielded so
+        # cancelling this exclusive worker mid-prune cannot abort the
+        # deregistration cleanup (a second cancel there could otherwise
+        # leave a stale id for the next mount).
+        await asyncio.shield(container.remove_children())
         await container.mount_all(
             [self._author_collapsible(payload, index, name, colors) for index, name in enumerate(names)]
         )

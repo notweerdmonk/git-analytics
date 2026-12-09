@@ -60,10 +60,11 @@ Views
   4 / c  Commits
 
 Navigation
-  h j k l, arrows  move in the sidebar, menus, tables, and dropdowns
+  j k, arrows      move in the sidebar, menus, tables, and dropdowns
   ctrl+d / ctrl+u  page down / up
-  ctrl+t / ctrl+shift+t  cycle panes (sidebar / content)
-  tab / shift+tab  cycle items in the current pane
+  tab / shift+tab  cycle panes (sidebar / content)
+  space / l        next item in the current pane
+  ctrl+space / h   previous item in the current pane
 
 Keys
   r      focus the date range and open its menu
@@ -80,17 +81,18 @@ Ranges
 
 # App actions suspended while the range dropdown is open (see check_action).
 _MENU_GATED_ACTIONS = frozenset(
-    {"quit", "show_view", "focus_range", "reload", "help", "toggle_sidebar", "focus_sidebar", "cycle_pane"}
+    {
+        "quit", "show_view", "focus_range", "reload", "help",
+        "toggle_sidebar", "focus_sidebar", "cycle_pane", "focus_in_pane",
+    }
 )
 
 # Vim-style keys mapped to the Textual actions the arrow/page keys trigger.
 # The first candidate that exists (and does not raise SkipAction) wins, so
 # cursor widgets use cursor_* and scrollables fall back to scroll_*.
 NAV_ACTIONS: Dict[str, Tuple[str, ...]] = {
-    "h": ("cursor_left", "scroll_left"),
     "j": ("cursor_down", "scroll_down"),
     "k": ("cursor_up", "scroll_up"),
-    "l": ("cursor_right", "scroll_right"),
     "ctrl+d": ("page_down",),
     "ctrl+u": ("page_up",),
 }
@@ -135,16 +137,16 @@ class GitAnalyticsApp(App[None]):
         Binding("?", "help", "Help"),
         Binding("s", "toggle_sidebar", "Sidebar"),
         Binding("S", "focus_sidebar", "Sidebar", show=False),
-        Binding("h", "nav_left", "", priority=True, show=False),
         Binding("j", "nav_down", "", priority=True, show=False),
         Binding("k", "nav_up", "", priority=True, show=False),
-        Binding("l", "nav_right", "", priority=True, show=False),
         Binding("ctrl+d", "nav_page_down", "", priority=True, show=False),
         Binding("ctrl+u", "nav_page_up", "", priority=True, show=False),
-        Binding("ctrl+t", "cycle_pane(1)", "Next pane", show=False),
-        Binding("ctrl+shift+t", "cycle_pane(-1)", "Previous pane", show=False),
-        Binding("tab", "focus_in_pane(1)", "", priority=True, show=False),
-        Binding("shift+tab", "focus_in_pane(-1)", "", priority=True, show=False),
+        Binding("h", "focus_in_pane(-1)", "", priority=True, show=False),
+        Binding("l", "focus_in_pane(1)", "", priority=True, show=False),
+        Binding("space", "focus_in_pane(1)", "", priority=True, show=False),
+        Binding("ctrl+space", "focus_in_pane(-1)", "", priority=True, show=False),
+        Binding("tab", "cycle_pane(1)", "Next pane", priority=True, show=False),
+        Binding("shift+tab", "cycle_pane(-1)", "Previous pane", priority=True, show=False),
     ]
 
     def __init__(self, endpoint: Endpoint, provider: Optional[StatsProvider] = None) -> None:
@@ -251,7 +253,7 @@ class GitAnalyticsApp(App[None]):
         """Fallback for `l` when the priority nav binding did not claim it.
 
         The `l` Lines-of-code mnemonic lives here (not in BINDINGS) so the
-        priority `nav_right` binding wins whenever a navigable widget is
+        priority `focus_in_pane` binding leaves header focus to this fallback
         focused.
         """
         if (
@@ -276,20 +278,12 @@ class GitAnalyticsApp(App[None]):
             return self._dispatch_nav(view, key)
         return False
 
-    def action_nav_left(self) -> None:
-        if not self._nav("h"):
-            raise SkipAction
-
     def action_nav_down(self) -> None:
         if not self._nav("j"):
             raise SkipAction
 
     def action_nav_up(self) -> None:
         if not self._nav("k"):
-            raise SkipAction
-
-    def action_nav_right(self) -> None:
-        if not self._nav("l"):
             raise SkipAction
 
     def action_nav_page_down(self) -> None:

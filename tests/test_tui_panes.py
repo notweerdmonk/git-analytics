@@ -58,7 +58,7 @@ def _border_hex(widget) -> str:
 
 
 @pytest.mark.asyncio
-async def test_ctrl_t_cycles_sidebar_and_content_with_border_tint():
+async def test_tab_cycles_panes_with_border_tint():
     app = GitAnalyticsApp(ENDPOINT, FakeProvider())
 
     async with app.run_test(size=(160, 48)) as pilot:
@@ -71,25 +71,25 @@ async def test_ctrl_t_cycles_sidebar_and_content_with_border_tint():
         assert _border_hex(sidebar) == MUTED
         assert _border_hex(content) == PRIMARY
 
-        await pilot.press("ctrl+t")
+        await pilot.press("tab")
         await pilot.pause()
         assert app.focused is sidebar
         assert _border_hex(sidebar) == PRIMARY
         assert _border_hex(content) == MUTED
 
-        await pilot.press("ctrl+t")
+        await pilot.press("tab")
         await pilot.pause()
         assert app.focused is not sidebar
         assert _border_hex(content) == PRIMARY
         assert _border_hex(sidebar) == MUTED
 
-        await pilot.press("ctrl+t")
+        await pilot.press("tab")
         await pilot.pause()
         assert app.focused is sidebar
 
 
 @pytest.mark.asyncio
-async def test_ctrl_shift_t_cycles_backwards():
+async def test_shift_tab_cycles_panes_backwards():
     app = GitAnalyticsApp(ENDPOINT, FakeProvider())
 
     async with app.run_test(size=(160, 48)) as pilot:
@@ -100,17 +100,17 @@ async def test_ctrl_shift_t_cycles_backwards():
         sidebar.focus()
         await pilot.pause()
 
-        await pilot.press("ctrl+shift+t")
+        await pilot.press("shift+tab")
         await pilot.pause()
         assert app.focused is not sidebar
 
-        await pilot.press("ctrl+shift+t")
+        await pilot.press("shift+tab")
         await pilot.pause()
         assert app.focused is sidebar
 
 
 @pytest.mark.asyncio
-async def test_ctrl_t_skips_a_hidden_sidebar():
+async def test_tab_skips_a_hidden_sidebar():
     app = GitAnalyticsApp(ENDPOINT, FakeProvider())
 
     async with app.run_test(size=(160, 48)) as pilot:
@@ -121,7 +121,7 @@ async def test_ctrl_t_skips_a_hidden_sidebar():
         await pilot.pause()
 
         content = app.query_one("#content")
-        await pilot.press("ctrl+t")
+        await pilot.press("tab")
         await pilot.pause()
         assert app.focused is not app.query_one("#range", Select)
         assert _border_hex(content) == PRIMARY
@@ -164,14 +164,14 @@ async def test_cycle_from_the_header_obeys_direction():
 
         select.focus()
         await pilot.pause()
-        await pilot.press("ctrl+shift+t")
+        await pilot.press("shift+tab")
         await pilot.pause()
         assert app.focused is not sidebar
         assert _border_hex(content) == PRIMARY
 
         select.focus()
         await pilot.pause()
-        await pilot.press("ctrl+t")
+        await pilot.press("tab")
         await pilot.pause()
         assert app.focused is sidebar
 
@@ -185,13 +185,13 @@ async def test_ctrl_t_is_inert_when_the_terminal_is_too_small():
         await pilot.pause()
 
         sidebar = app.query_one("#sidebar", ListView)
-        await pilot.press("ctrl+t")
+        await pilot.press("tab")
         await pilot.pause()
         assert app.focused is not sidebar
 
 
 @pytest.mark.asyncio
-async def test_ctrl_t_skips_the_content_pane_while_views_are_hidden():
+async def test_tab_skips_the_content_pane_while_views_are_hidden():
     app = GitAnalyticsApp(ENDPOINT, FailingProvider())
 
     async with app.run_test(size=(160, 48)) as pilot:
@@ -201,7 +201,7 @@ async def test_ctrl_t_skips_the_content_pane_while_views_are_hidden():
         sidebar = app.query_one("#sidebar", ListView)
         content = app.query_one("#content")
 
-        await pilot.press("ctrl+t")
+        await pilot.press("tab")
         await pilot.pause()
         assert app.focused is sidebar
         assert _border_hex(content) == MUTED
@@ -286,7 +286,7 @@ async def test_escape_cancel_also_returns_to_the_main_pane():
 
 
 @pytest.mark.asyncio
-async def test_tab_cycles_within_the_content_pane_only():
+async def test_space_and_hl_cycle_elements_within_the_content_pane():
     app = GitAnalyticsApp(ENDPOINT, FakeProvider())
 
     async with app.run_test(size=(120, 40)) as pilot:
@@ -304,20 +304,29 @@ async def test_tab_cycles_within_the_content_pane_only():
 
         focused_seen = set()
         for _ in range(12):
-            await pilot.press("tab")
+            await pilot.press("space")
             await pilot.pause()
             focused_seen.add(app.focused)
             assert _in_content(app)
 
         assert table in focused_seen
 
-        await pilot.press("shift+tab")
+        await pilot.press("l")
+        await pilot.pause()
+        assert _in_content(app)
+        after_l = app.focused
+
+        await pilot.press("h")
+        await pilot.pause()
+        assert app.focused is not after_l or app.focused is table
+
+        await pilot.press("ctrl+space")
         await pilot.pause()
         assert _in_content(app)
 
 
 @pytest.mark.asyncio
-async def test_tab_in_the_sidebar_wraps_within_the_sidebar():
+async def test_tab_in_the_sidebar_cycles_to_the_content_pane():
     app = GitAnalyticsApp(ENDPOINT, FakeProvider())
 
     async with app.run_test(size=(160, 48)) as pilot:
@@ -330,7 +339,8 @@ async def test_tab_in_the_sidebar_wraps_within_the_sidebar():
 
         await pilot.press("tab")
         await pilot.pause()
-        assert app.focused is sidebar
+        assert app.focused is not sidebar
+        assert _in_content(app)
 
         await pilot.press("shift+tab")
         await pilot.pause()
@@ -338,7 +348,7 @@ async def test_tab_in_the_sidebar_wraps_within_the_sidebar():
 
 
 @pytest.mark.asyncio
-async def test_tab_from_the_header_falls_back_to_the_global_chain():
+async def test_tab_from_the_header_cycles_to_the_first_pane():
     app = GitAnalyticsApp(ENDPOINT, FakeProvider())
 
     async with app.run_test(size=(160, 48)) as pilot:
@@ -351,21 +361,7 @@ async def test_tab_from_the_header_falls_back_to_the_global_chain():
 
         await pilot.press("tab")
         await pilot.pause()
-        assert app.focused is not select
-
-
-class GatedProvider:
-    """Blocks the first fetch so tests can act during loading."""
-
-    def __init__(self) -> None:
-        self.gate = threading.Event()
-        self.calls = 0
-
-    def fetch(self, start, stop):
-        self.calls += 1
-        if self.calls == 1:
-            self.gate.wait(5)
-        return PAYLOAD
+        assert app.focused is app.query_one("#sidebar", ListView)
 
 
 @pytest.mark.asyncio
@@ -446,6 +442,20 @@ async def test_pending_focus_is_cleared_on_the_error_path():
         await pilot.pause()
 
         assert app._main_focus_pending is False
+
+
+class GatedProvider:
+    """Blocks the first fetch so tests can act during loading."""
+
+    def __init__(self) -> None:
+        self.gate = threading.Event()
+        self.calls = 0
+
+    def fetch(self, start, stop):
+        self.calls += 1
+        if self.calls == 1:
+            self.gate.wait(5)
+        return PAYLOAD
 
 
 @pytest.mark.asyncio
