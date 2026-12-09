@@ -30,6 +30,10 @@ def branch(payload: Dict[str, Any]) -> Optional[str]:
     return (payload.get("additional_data") or {}).get("name_branch")
 
 
+def repo_name(payload: Dict[str, Any]) -> Optional[str]:
+    return (payload.get("additional_data") or {}).get("name_repo")
+
+
 def bus_factor(payload: Dict[str, Any]) -> int:
     value = (payload.get("post_data") or {}).get("bus_factor", 0)
     return value if isinstance(value, int) else 0

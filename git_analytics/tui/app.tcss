@@ -12,15 +12,10 @@ Screen {
 }
 
 #logo {
-    width: auto;
+    width: 1fr;
     margin-right: 2;
     color: #0d6efd;
     text-style: bold;
-}
-
-#endpoint {
-    width: 1fr;
-    color: #adb5bd;
 }
 
 #range {
@@ -87,6 +82,21 @@ ListItem.-highlight {
 Footer {
     height: 1;
     background: #212529;
+    color: #adb5bd;
+}
+
+#footer-row {
+    height: 1;
+}
+
+#footer-row Footer {
+    width: 1fr;
+    dock: none;
+}
+
+#footer-endpoint {
+    width: auto;
+    padding: 0 1;
     color: #adb5bd;
 }
 

@@ -4,6 +4,7 @@ The server, the local parent, and the tests must build the engine the same
 way, otherwise the payload could drift between the browser and the TUI.
 """
 
+from pathlib import Path
 from typing import Any, Dict, List
 
 from git import Repo
@@ -41,7 +42,10 @@ def build_engine(repo_path: str = ".", include_file_stats: bool = False) -> Comm
     walks the checkout rather than the history, so it can be slow.
     """
     repo = Repo(repo_path)
-    additional_data: Dict[str, Any] = {"name_branch": repo.active_branch.name}
+    additional_data: Dict[str, Any] = {
+        "name_branch": repo.active_branch.name,
+        "name_repo": Path(repo_path).resolve().name,
+    }
 
     if include_file_stats:
         additional_data["extension_stats"] = FileAnalyticsEngine(repo_path).run()

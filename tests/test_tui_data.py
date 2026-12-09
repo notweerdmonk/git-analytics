@@ -13,6 +13,7 @@ from git_analytics.tui.data import (
     hour_series,
     legend_markup,
     loc_series,
+    repo_name,
     summary,
     weekday_series,
     weekly_commit_types,
@@ -40,6 +41,12 @@ PAYLOAD = {
 def test_summary_and_branch():
     assert summary(PAYLOAD)["total_number_commit"] == 5
     assert branch(PAYLOAD) == "main"
+
+
+def test_repo_name():
+    assert repo_name({"additional_data": {"name_repo": "git-analytics"}}) == "git-analytics"
+    assert repo_name({}) is None
+    assert repo_name({"additional_data": {}}) is None
 
 
 def test_missing_sections_are_safe():

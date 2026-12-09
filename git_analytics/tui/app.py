@@ -35,6 +35,7 @@ from git_analytics.ranges import (
     compute_range,
     get_preset,
 )
+from git_analytics.tui.data import repo_name
 from git_analytics.tui.providers import StatsProvider
 from git_analytics.tui.views import AuthorsView, BaseView, CommitsView, LocView, OverviewView
 from git_analytics.tui.widgets import ErrorPane, LoadingPane, TooSmall
@@ -155,7 +156,6 @@ class GitAnalyticsApp(App[None]):
     def compose(self) -> ComposeResult:
         with Horizontal(id="header"):
             yield Static("Git Analytics", id="logo")
-            yield Static(self.endpoint.display(), id="endpoint")
             yield Select(
                 [(preset.label, preset.key) for preset in PRESETS],
                 value=DEFAULT_PRESET.key,
@@ -181,7 +181,9 @@ class GitAnalyticsApp(App[None]):
                     initial="view-overview",
                     id="views",
                 )
-        yield Footer()
+        with Horizontal(id="footer-row"):
+            yield Footer()
+            yield Static(self._footer_endpoint_text(), id="footer-endpoint")
         yield TooSmall(id="too-small")
 
     def on_mount(self) -> None:
@@ -190,7 +192,7 @@ class GitAnalyticsApp(App[None]):
 
     def on_resize(self, event: events.Resize) -> None:
         too_small = event.size.width < MIN_WIDTH or event.size.height < MIN_HEIGHT
-        for selector in ("#header", "#body", "Footer"):
+        for selector in ("#header", "#body", "#footer-row"):
             for widget in self.query(selector):
                 widget.display = not too_small
         for widget in self.query("#too-small"):
@@ -407,7 +409,12 @@ class GitAnalyticsApp(App[None]):
         if key == self._key(self.current_range):
             self._show_payload(payload)
 
+    def _footer_endpoint_text(self) -> str:
+        return f"{self.endpoint.kind.upper()} {self.endpoint.display()}"
+
     def _show_payload(self, payload: Dict[str, Any]) -> None:
+        name = repo_name(payload)
+        self.query_one("#logo", Static).update(f"Git Analytics · {name}" if name else "Git Analytics")
         self.query_one("#loading").display = False
         self.query_one("#error").display = False
         self.query_one("#views").display = True

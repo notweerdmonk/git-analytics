@@ -88,13 +88,35 @@ async def test_supported_sizes_show_the_dashboard(size):
 
 
 @pytest.mark.asyncio
-async def test_header_shows_the_endpoint():
+async def test_footer_shows_connection_type_and_uri():
     app = GitAnalyticsApp(ENDPOINT, FakeProvider())
 
     async with app.run_test(size=(120, 40)) as pilot:
         await settle(app, pilot)
 
-        assert str(app.query_one("#endpoint").content) == ENDPOINT.display()
+        assert len(app.query("#endpoint")) == 0
+        assert str(app.query_one("#footer-endpoint").content) == f"TCP {ENDPOINT.display()}"
+
+
+@pytest.mark.asyncio
+async def test_title_shows_the_repository_name():
+    payload = dict(PAYLOAD, additional_data={"name_repo": "my-repo"})
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider(payload))
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot)
+
+        assert "my-repo" in str(app.query_one("#logo").content)
+
+
+@pytest.mark.asyncio
+async def test_title_is_plain_without_a_repository_name():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot)
+
+        assert str(app.query_one("#logo").content) == "Git Analytics"
 
 
 @pytest.mark.asyncio
@@ -229,6 +251,7 @@ async def test_terminal_below_minimum_shows_the_warning():
         assert app.query_one("#too-small").display is True
         assert app.query_one("#body").display is False
         assert app.query_one("#header").display is False
+        assert app.query_one("#footer-row").display is False
 
 
 @pytest.mark.asyncio

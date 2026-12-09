@@ -25,6 +25,7 @@ def test_build_engine_uses_the_repo_path(tmp_path):
 
     result = engine.run()
     assert result["additional_data"]["name_branch"] == "master"
+    assert result["additional_data"]["name_repo"] == "project"
     assert "extension_stats" not in result["additional_data"]
 
 
