@@ -60,6 +60,8 @@ Views
 Navigation
   h j k l, arrows  move in the sidebar, menus, tables, and dropdowns
   ctrl+d / ctrl+u  page down / up
+  ctrl+t / ctrl+shift+t  cycle panes (sidebar / content)
+  tab / shift+tab  cycle focusable items
 
 Keys
   r      focus the date range and open its menu
@@ -132,6 +134,8 @@ class GitAnalyticsApp(App[None]):
         Binding("l", "nav_right", "", priority=True, show=False),
         Binding("ctrl+d", "nav_page_down", "", priority=True, show=False),
         Binding("ctrl+u", "nav_page_up", "", priority=True, show=False),
+        Binding("ctrl+t", "cycle_pane(1)", "Next pane", show=False),
+        Binding("ctrl+shift+t", "cycle_pane(-1)", "Previous pane", show=False),
     ]
 
     def __init__(self, endpoint: Endpoint, provider: Optional[StatsProvider] = None) -> None:
@@ -291,6 +295,36 @@ class GitAnalyticsApp(App[None]):
         sidebar = self.query_one("#sidebar", ListView)
         sidebar.display = True
         sidebar.focus()
+
+    def action_cycle_pane(self, direction: int = 1) -> None:
+        """Cycle focus between panes (sidebar/content), skipping hidden ones.
+
+        The range chooser in the header is deliberately not a pane: Tab
+        still reaches it through the normal focus chain.
+        """
+        panes = [self.query_one("#sidebar", ListView), self.query_one("#content", Vertical)]
+        visible = [pane for pane in panes if pane.display not in (False, "none")]
+        if not visible:
+            return
+
+        focused = self.focused
+        current = -1
+        for index, pane in enumerate(visible):
+            if focused is pane or (focused is not None and pane in focused.ancestors):
+                current = index
+                break
+
+        target = visible[(current + direction) % len(visible)]
+        if target is panes[0]:
+            target.focus()
+            return
+
+        view = self.query_one(f"#view-{self.active_view}", BaseView)
+        for widget in view.query("*"):
+            if widget.can_focus and widget.region.width > 0:
+                widget.focus()
+                return
+        view.focus()
 
     def action_reload(self) -> None:
         self.payloads.clear()
