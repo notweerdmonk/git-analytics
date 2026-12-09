@@ -8,16 +8,19 @@ from datetime import date
 from typing import Any, Dict, Optional, Tuple
 
 from textual import events, work
+from textual.actions import SkipAction
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import (
     ContentSwitcher,
+    DataTable,
     Footer,
     Label,
     ListItem,
     ListView,
+    OptionList,
     Select,
     Static,
 )
@@ -54,10 +57,15 @@ Views
   3 / l  Lines of code
   4 / c  Commits
 
+Navigation
+  h j k l, arrows  move in the sidebar, menus, tables, and dropdowns
+  ctrl+d / ctrl+u  page down / up
+
 Keys
-  r      focus the date range
+  r      focus the date range and open its menu
   R      clear the cache and reload
   s      show or hide the sidebar
+  S      show (if hidden) and focus the sidebar
   ?      this help
   q      quit (ctrl+c also quits)
 
@@ -65,6 +73,18 @@ Ranges
   Last week, Last 2 weeks, Last month, Last 3 months,
   Last 6 months, Last year, All the time.
 """
+
+# Vim-style keys mapped to the Textual actions the arrow/page keys trigger.
+# The first candidate that exists (and does not raise SkipAction) wins, so
+# cursor widgets use cursor_* and scrollables fall back to scroll_*.
+NAV_ACTIONS: Dict[str, Tuple[str, ...]] = {
+    "h": ("cursor_left", "scroll_left"),
+    "j": ("cursor_down", "scroll_down"),
+    "k": ("cursor_up", "scroll_up"),
+    "l": ("cursor_right", "scroll_right"),
+    "ctrl+d": ("page_down",),
+    "ctrl+u": ("page_up",),
+}
 
 
 class HelpScreen(ModalScreen[None]):
@@ -99,13 +119,19 @@ class GitAnalyticsApp(App[None]):
         Binding("2", "show_view('authors')", "Authors"),
         Binding("a", "show_view('authors')", "Authors", show=False),
         Binding("3", "show_view('loc')", "Lines of code"),
-        Binding("l", "show_view('loc')", "Lines of code", show=False),
         Binding("4", "show_view('commits')", "Commits"),
         Binding("c", "show_view('commits')", "Commits", show=False),
         Binding("r", "focus_range", "Range"),
         Binding("R", "reload", "Reload"),
         Binding("?", "help", "Help"),
         Binding("s", "toggle_sidebar", "Sidebar"),
+        Binding("S", "focus_sidebar", "Sidebar", show=False),
+        Binding("h", "nav_left", "", priority=True, show=False),
+        Binding("j", "nav_down", "", priority=True, show=False),
+        Binding("k", "nav_up", "", priority=True, show=False),
+        Binding("l", "nav_right", "", priority=True, show=False),
+        Binding("ctrl+d", "nav_page_down", "", priority=True, show=False),
+        Binding("ctrl+u", "nav_page_up", "", priority=True, show=False),
     ]
 
     def __init__(self, endpoint: Endpoint, provider: Optional[StatsProvider] = None) -> None:
@@ -125,6 +151,9 @@ class GitAnalyticsApp(App[None]):
                 [(preset.label, preset.key) for preset in PRESETS],
                 value=DEFAULT_PRESET.key,
                 allow_blank=False,
+                # The overlay's type-to-search would swallow h/j/k/l before
+                # the app sees them; vim navigation matters more here.
+                type_to_search=False,
                 id="range",
             )
         with Horizontal(id="body"):
@@ -172,6 +201,76 @@ class GitAnalyticsApp(App[None]):
             return
         self.action_show_view(VIEWS[event.index][0])
 
+    def on_key(self, event: events.Key) -> None:
+        """Fallback for `l` when the priority nav binding did not claim it.
+
+        The `l` Lines-of-code mnemonic lives here (not in BINDINGS) so the
+        priority `nav_right` binding wins whenever a navigable widget is
+        focused.
+        """
+        if event.key == "l" and not isinstance(self.screen, HelpScreen):
+            self.action_show_view("loc")
+            event.prevent_default()
+            event.stop()
+
+    def _nav(self, key: str) -> bool:
+        """Run one vim-nav key against the right target; True if handled."""
+        if isinstance(self.screen, HelpScreen):
+            return False
+        target = self._nav_target()
+        if target is not None:
+            self._dispatch_nav(target, key)
+            return True
+        if key in ("j", "k", "ctrl+d", "ctrl+u"):
+            view = self.query_one(f"#view-{self.active_view}", BaseView)
+            return self._dispatch_nav(view, key)
+        return False
+
+    def action_nav_left(self) -> None:
+        if not self._nav("h"):
+            raise SkipAction
+
+    def action_nav_down(self) -> None:
+        if not self._nav("j"):
+            raise SkipAction
+
+    def action_nav_up(self) -> None:
+        if not self._nav("k"):
+            raise SkipAction
+
+    def action_nav_right(self) -> None:
+        if not self._nav("l"):
+            raise SkipAction
+
+    def action_nav_page_down(self) -> None:
+        if not self._nav("ctrl+d"):
+            raise SkipAction
+
+    def action_nav_page_up(self) -> None:
+        if not self._nav("ctrl+u"):
+            raise SkipAction
+
+    def _nav_target(self) -> Optional[Any]:
+        focused = self.focused
+        if isinstance(focused, (ListView, DataTable, OptionList)):
+            return focused
+        if focused is not None and type(focused).__name__ == "SelectOverlay":
+            options = self.query(OptionList)
+            return options.first() if options else None
+        return None
+
+    def _dispatch_nav(self, target: Any, key: str) -> bool:
+        for action in NAV_ACTIONS[key]:
+            method = getattr(target, f"action_{action}", None)
+            if method is None:
+                continue
+            try:
+                method()
+            except SkipAction:
+                continue
+            return True
+        return False
+
     # ---- actions --------------------------------------------------------
 
     def action_show_view(self, name: str) -> None:
@@ -184,7 +283,14 @@ class GitAnalyticsApp(App[None]):
         self._render_or_load()
 
     def action_focus_range(self) -> None:
-        self.query_one("#range", Select).focus()
+        select = self.query_one("#range", Select)
+        select.focus()
+        select.action_show_overlay()
+
+    def action_focus_sidebar(self) -> None:
+        sidebar = self.query_one("#sidebar", ListView)
+        sidebar.display = True
+        sidebar.focus()
 
     def action_reload(self) -> None:
         self.payloads.clear()
