@@ -1,0 +1,264 @@
+import threading
+from datetime import date
+from typing import Any, Dict, Optional
+
+import pytest
+from textual.widgets import ContentSwitcher, ListView
+
+from git_analytics.client import HttpStatsProvider, ProviderError
+from git_analytics.endpoints import Endpoint
+from git_analytics.ranges import DEFAULT_PRESET, compute_range, get_preset
+from git_analytics.tui import app as app_module
+from git_analytics.tui.app import GitAnalyticsApp, HelpScreen
+from git_analytics.tui.views import OverviewView
+
+TODAY = date(2025, 6, 15)
+ENDPOINT = Endpoint("tcp", host="127.0.0.1", port=8000)
+PAYLOAD: Dict[str, Any] = {
+    "commits_summary": {"total_number_commit": 3},
+    "post_data": {"bus_factor": 2},
+}
+
+
+class FakeProvider:
+    def __init__(self, payload: Optional[Dict[str, Any]] = None, error: Optional[Exception] = None) -> None:
+        self.payload = PAYLOAD if payload is None else payload
+        self.error = error
+        self.calls: list = []
+        self.gate: Optional[threading.Event] = None
+
+    def fetch(self, start, stop):
+        self.calls.append((start, stop))
+        if self.gate is not None:
+            self.gate.wait(2)
+        if self.error is not None:
+            raise self.error
+        return self.payload
+
+
+@pytest.fixture(autouse=True)
+def fixed_today(monkeypatch):
+    real = compute_range
+    monkeypatch.setattr(app_module, "compute_range", lambda preset: real(preset, today=TODAY))
+
+
+async def settle(app, pilot) -> None:
+    await app.workers.wait_for_complete()
+    await pilot.pause()
+
+
+@pytest.mark.asyncio
+async def test_shell_loads_the_default_range():
+    provider = FakeProvider()
+    app = GitAnalyticsApp(ENDPOINT, provider)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot)
+
+        assert app.current_preset == DEFAULT_PRESET
+        assert provider.calls == [(date(2025, 5, 15), TODAY)]
+        assert app.query_one("#view-overview", OverviewView).payload == PAYLOAD
+        assert app.query_one("#loading").display is False
+        assert app.query_one("#error").display is False
+
+
+@pytest.mark.asyncio
+async def test_default_provider_is_http():
+    assert isinstance(GitAnalyticsApp(ENDPOINT).provider, HttpStatsProvider)
+
+
+def test_load_tui_returns_the_app_entry_point():
+    from git_analytics import main
+    from git_analytics.tui.app import run_tui
+
+    assert main.load_tui() is run_tui
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [(120, 40), (160, 48), (240, 67)])
+async def test_supported_sizes_show_the_dashboard(size):
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=size) as pilot:
+        await settle(app, pilot)
+
+        assert app.query_one("#too-small").display is False
+        assert app.query_one("#body").display is True
+        assert app.query_one("#header").display is True
+
+
+@pytest.mark.asyncio
+async def test_header_shows_the_endpoint():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot)
+
+        assert str(app.query_one("#endpoint").content) == ENDPOINT.display()
+
+
+@pytest.mark.asyncio
+async def test_number_keys_switch_views_and_reuse_the_cached_payload():
+    provider = FakeProvider()
+    app = GitAnalyticsApp(ENDPOINT, provider)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot)
+
+        await pilot.press("2")
+        await pilot.pause()
+        assert app.active_view == "authors"
+        assert app.query_one("#views", ContentSwitcher).current == "view-authors"
+        assert app.query_one("#sidebar", ListView).index == 1
+
+        await pilot.press("3")
+        await pilot.pause()
+        assert app.active_view == "loc"
+        assert app.query_one("#views", ContentSwitcher).current == "view-loc"
+
+        assert len(provider.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_mnemonic_keys_switch_views():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot)
+
+        await pilot.press("c")
+        await pilot.pause()
+        assert app.active_view == "commits"
+
+
+@pytest.mark.asyncio
+async def test_range_change_fetches_once_and_then_uses_the_cache():
+    provider = FakeProvider()
+    app = GitAnalyticsApp(ENDPOINT, provider)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot)
+
+        app.apply_preset(get_preset("days:7"))
+        await settle(app, pilot)
+        assert provider.calls[-1] == (date(2025, 6, 8), TODAY)
+
+        app.apply_preset(get_preset("months:1"))
+        await settle(app, pilot)
+        assert len(provider.calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_reload_clears_the_cache():
+    provider = FakeProvider()
+    app = GitAnalyticsApp(ENDPOINT, provider)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot)
+        assert len(provider.calls) == 1
+
+        await pilot.press("R")
+        await settle(app, pilot)
+        assert len(provider.calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_provider_error_shows_the_error_pane():
+    provider = FakeProvider(error=ProviderError("cannot reach http://127.0.0.1:8000: refused"))
+    app = GitAnalyticsApp(ENDPOINT, provider)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot)
+
+        assert app.query_one("#error").display is True
+        assert app.query_one("#views").display is False
+        message = str(app.query_one("#error-message").content)
+        assert "cannot reach" in message
+
+
+@pytest.mark.asyncio
+async def test_stale_results_do_not_overwrite_the_current_view():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot)
+
+        app._store(("1999-01-01", "1999-12-31"), {"commits_summary": {"total_number_commit": 99}})
+        assert app.query_one("#view-overview", OverviewView).payload == PAYLOAD
+
+        app._show_error(("1999-01-01", "1999-12-31"), "old failure")
+        assert app.query_one("#error").display is False
+
+
+@pytest.mark.asyncio
+async def test_unexpected_provider_exception_shows_the_error_pane():
+    provider = FakeProvider(error=ValueError("boom"))
+    app = GitAnalyticsApp(ENDPOINT, provider)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot)
+
+        assert app.query_one("#error").display is True
+        assert "unexpected error" in str(app.query_one("#error-message").content)
+
+
+@pytest.mark.asyncio
+async def test_loading_pane_is_visible_while_the_provider_blocks():
+    provider = FakeProvider()
+    provider.gate = threading.Event()
+    app = GitAnalyticsApp(ENDPOINT, provider)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        assert app.query_one("#loading").display is True
+        assert app.query_one("#views").display is False
+
+        provider.gate.set()
+        await settle(app, pilot)
+        assert app.query_one("#loading").display is False
+        assert app.query_one("#views").display is True
+
+
+@pytest.mark.asyncio
+async def test_terminal_below_minimum_shows_the_warning():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot)
+
+        assert app.query_one("#too-small").display is True
+        assert app.query_one("#body").display is False
+        assert app.query_one("#header").display is False
+
+
+@pytest.mark.asyncio
+async def test_help_modal_opens_and_closes():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot)
+
+        await pilot.press("question_mark")
+        await pilot.pause()
+        assert isinstance(app.screen, HelpScreen)
+        assert ENDPOINT.display() in str(app.screen.query_one("#help-footer").content)
+
+        await pilot.press("escape")
+        await pilot.pause()
+        assert not isinstance(app.screen, HelpScreen)
+
+
+@pytest.mark.asyncio
+async def test_sidebar_toggles():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot)
+
+        await pilot.press("s")
+        await pilot.pause()
+        assert app.query_one("#sidebar").display is False
+
+        await pilot.press("s")
+        await pilot.pause()
+        assert app.query_one("#sidebar").display is True

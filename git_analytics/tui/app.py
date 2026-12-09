@@ -1,0 +1,263 @@
+"""Textual application shell: header, sidebar, view switcher, footer.
+
+The app never runs analysis. It asks a :class:`StatsProvider` for the JSON
+payload of the selected date range and hands that payload to the active view.
+"""
+
+from datetime import date
+from typing import Any, Dict, Optional, Tuple
+
+from textual import events, work
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical
+from textual.screen import ModalScreen
+from textual.widgets import (
+    ContentSwitcher,
+    Footer,
+    Label,
+    ListItem,
+    ListView,
+    Select,
+    Static,
+)
+
+from git_analytics.client import HttpStatsProvider, ProviderError
+from git_analytics.endpoints import Endpoint
+from git_analytics.ranges import (
+    DEFAULT_PRESET,
+    PRESETS,
+    DateRange,
+    RangePreset,
+    compute_range,
+    get_preset,
+)
+from git_analytics.tui.providers import StatsProvider
+from git_analytics.tui.views import AuthorsView, BaseView, CommitsView, LocView, OverviewView
+from git_analytics.tui.widgets import ErrorPane, LoadingPane, TooSmall
+
+MIN_WIDTH = 120
+MIN_HEIGHT = 40
+
+# (key, label) in web order; the index is also the 1-4 shortcut.
+VIEWS: Tuple[Tuple[str, str], ...] = (
+    ("overview", "Overview"),
+    ("authors", "Authors"),
+    ("loc", "Lines of code"),
+    ("commits", "Commits"),
+)
+
+HELP_TEXT = """\
+Views
+  1 / o  Overview
+  2 / a  Authors
+  3 / l  Lines of code
+  4 / c  Commits
+
+Keys
+  r      focus the date range
+  R      clear the cache and reload
+  s      show or hide the sidebar
+  ?      this help
+  q      quit (ctrl+c also quits)
+
+Ranges
+  Last week, Last 2 weeks, Last month, Last 3 months,
+  Last 6 months, Last year, All the time.
+"""
+
+
+class HelpScreen(ModalScreen[None]):
+    BINDINGS = [
+        Binding("escape", "dismiss", "Close"),
+        Binding("?", "dismiss", "Close"),
+        Binding("q", "dismiss", "Close", show=False),
+    ]
+
+    def __init__(self, endpoint: Endpoint) -> None:
+        super().__init__()
+        self.endpoint = endpoint
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="help"):
+            yield Static(HELP_TEXT, id="help-text")
+            yield Static(f"Endpoint: {self.endpoint.display()}    esc to close", id="help-footer")
+
+    async def action_dismiss(self, result: None = None) -> None:
+        self.dismiss()
+
+
+class GitAnalyticsApp(App[None]):
+    CSS_PATH = "app.tcss"
+    TITLE = "Git Analytics"
+
+    BINDINGS = [
+        Binding("q", "quit", "Quit"),
+        Binding("ctrl+c", "quit", "Quit", show=False),
+        Binding("1", "show_view('overview')", "Overview"),
+        Binding("o", "show_view('overview')", "Overview", show=False),
+        Binding("2", "show_view('authors')", "Authors"),
+        Binding("a", "show_view('authors')", "Authors", show=False),
+        Binding("3", "show_view('loc')", "Lines of code"),
+        Binding("l", "show_view('loc')", "Lines of code", show=False),
+        Binding("4", "show_view('commits')", "Commits"),
+        Binding("c", "show_view('commits')", "Commits", show=False),
+        Binding("r", "focus_range", "Range"),
+        Binding("R", "reload", "Reload"),
+        Binding("?", "help", "Help"),
+        Binding("s", "toggle_sidebar", "Sidebar"),
+    ]
+
+    def __init__(self, endpoint: Endpoint, provider: Optional[StatsProvider] = None) -> None:
+        super().__init__()
+        self.endpoint = endpoint
+        self.provider: StatsProvider = provider if provider is not None else HttpStatsProvider(endpoint)
+        self.current_preset: RangePreset = DEFAULT_PRESET
+        self.current_range: DateRange = compute_range(DEFAULT_PRESET)
+        self.active_view = "overview"
+        self.payloads: Dict[Tuple[Optional[str], Optional[str]], Dict[str, Any]] = {}
+
+    def compose(self) -> ComposeResult:
+        with Horizontal(id="header"):
+            yield Static("Git Analytics", id="logo")
+            yield Static(self.endpoint.display(), id="endpoint")
+            yield Select(
+                [(preset.label, preset.key) for preset in PRESETS],
+                value=DEFAULT_PRESET.key,
+                allow_blank=False,
+                id="range",
+            )
+        with Horizontal(id="body"):
+            yield ListView(
+                *[ListItem(Label(f"{index + 1}  {label}"), id=f"nav-{key}") for index, (key, label) in enumerate(VIEWS)],
+                id="sidebar",
+            )
+            with Vertical(id="content"):
+                yield LoadingPane(id="loading")
+                yield ErrorPane(id="error")
+                yield ContentSwitcher(
+                    OverviewView(id="view-overview"),
+                    AuthorsView(id="view-authors"),
+                    LocView(id="view-loc"),
+                    CommitsView(id="view-commits"),
+                    initial="view-overview",
+                    id="views",
+                )
+        yield Footer()
+        yield TooSmall(id="too-small")
+
+    def on_mount(self) -> None:
+        self.query_one("#sidebar", ListView).index = 0
+        self._render_or_load()
+
+    def on_resize(self, event: events.Resize) -> None:
+        too_small = event.size.width < MIN_WIDTH or event.size.height < MIN_HEIGHT
+        for selector in ("#header", "#body", "Footer"):
+            for widget in self.query(selector):
+                widget.display = not too_small
+        for widget in self.query("#too-small"):
+            widget.display = too_small
+
+    # ---- events ---------------------------------------------------------
+
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if event.select.id != "range" or event.value is Select.BLANK:
+            return
+        if str(event.value) == self.current_preset.key:
+            return
+        self.apply_preset(get_preset(str(event.value)))
+
+    def on_list_view_selected(self, event: ListView.Selected) -> None:
+        if event.list_view.id != "sidebar":
+            return
+        self.action_show_view(VIEWS[event.index][0])
+
+    # ---- actions --------------------------------------------------------
+
+    def action_show_view(self, name: str) -> None:
+        keys = [key for key, _ in VIEWS]
+        if name not in keys:
+            return
+        self.active_view = name
+        self.query_one("#views", ContentSwitcher).current = f"view-{name}"
+        self.query_one("#sidebar", ListView).index = keys.index(name)
+        self._render_or_load()
+
+    def action_focus_range(self) -> None:
+        self.query_one("#range", Select).focus()
+
+    def action_reload(self) -> None:
+        self.payloads.clear()
+        self._render_or_load()
+
+    def action_toggle_sidebar(self) -> None:
+        sidebar = self.query_one("#sidebar", ListView)
+        sidebar.display = not sidebar.display
+
+    def action_help(self) -> None:
+        self.push_screen(HelpScreen(self.endpoint))
+
+    def apply_preset(self, preset: RangePreset) -> None:
+        self.current_preset = preset
+        self.current_range = compute_range(preset)
+        self._render_or_load()
+
+    # ---- data flow ------------------------------------------------------
+
+    def _key(self, date_range: DateRange) -> Tuple[Optional[str], Optional[str]]:
+        start = date_range.start.isoformat() if date_range.start is not None else None
+        stop = date_range.stop.isoformat() if date_range.stop is not None else None
+        return start, stop
+
+    def _render_or_load(self) -> None:
+        key = self._key(self.current_range)
+        payload = self.payloads.get(key)
+        if payload is None:
+            self._show_loading()
+            self._fetch(self.current_range.start, self.current_range.stop, key)
+        else:
+            self._show_payload(payload)
+
+    @work(thread=True, exclusive=True, group="stats")
+    def _fetch(
+        self,
+        start: Optional[date],
+        stop: Optional[date],
+        key: Tuple[Optional[str], Optional[str]],
+    ) -> None:
+        try:
+            payload = self.provider.fetch(start, stop)
+        except ProviderError as exc:
+            self.call_from_thread(self._show_error, key, str(exc))
+        except Exception as exc:  # noqa: BLE001 - never leave the user on a blank screen
+            self.call_from_thread(self._show_error, key, f"unexpected error: {exc!r}")
+        else:
+            self.call_from_thread(self._store, key, payload)
+
+    def _store(self, key: Tuple[Optional[str], Optional[str]], payload: Dict[str, Any]) -> None:
+        self.payloads[key] = payload
+        if key == self._key(self.current_range):
+            self._show_payload(payload)
+
+    def _show_payload(self, payload: Dict[str, Any]) -> None:
+        self.query_one("#loading").display = False
+        self.query_one("#error").display = False
+        self.query_one("#views").display = True
+        self.query_one(f"#view-{self.active_view}", BaseView).render_payload(payload)
+
+    def _show_loading(self) -> None:
+        self.query_one("#error").display = False
+        self.query_one("#views").display = False
+        self.query_one("#loading").display = True
+
+    def _show_error(self, key: Tuple[Optional[str], Optional[str]], message: str) -> None:
+        if key != self._key(self.current_range):
+            return
+        self.query_one("#loading").display = False
+        self.query_one("#views").display = False
+        self.query_one("#error", ErrorPane).show(message)
+        self.query_one("#error").display = True
+
+
+def run_tui(endpoint: Endpoint, provider: Optional[StatsProvider] = None) -> None:
+    GitAnalyticsApp(endpoint, provider).run()

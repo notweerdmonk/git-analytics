@@ -1,0 +1,127 @@
+Screen {
+    background: #212529;
+    color: #f8f9fa;
+}
+
+#header {
+    height: 3;
+    padding: 0 1;
+    align: left middle;
+    background: #212529;
+    border-bottom: solid #495057;
+}
+
+#logo {
+    width: auto;
+    margin-right: 2;
+    color: #0d6efd;
+    text-style: bold;
+}
+
+#endpoint {
+    width: 1fr;
+    color: #adb5bd;
+}
+
+#range {
+    width: 24;
+}
+
+#body {
+    height: 1fr;
+}
+
+#sidebar {
+    width: 20;
+    background: #2b3035;
+    border-right: solid #495057;
+}
+
+ListView {
+    background: #2b3035;
+}
+
+ListItem {
+    padding: 0 1;
+}
+
+ListItem.-highlight {
+    background: #0d6efd;
+    color: #ffffff;
+    text-style: bold;
+}
+
+#content {
+    width: 1fr;
+    height: 1fr;
+}
+
+#views {
+    height: 1fr;
+}
+
+#loading,
+#error {
+    display: none;
+    height: 1fr;
+    align: center middle;
+    background: #212529;
+}
+
+#error-message {
+    color: #dc3545;
+    text-align: center;
+    margin-bottom: 1;
+}
+
+#error-hint {
+    color: #adb5bd;
+}
+
+Footer {
+    height: 1;
+    background: #212529;
+    color: #adb5bd;
+}
+
+#too-small {
+    display: none;
+    width: 1fr;
+    height: 1fr;
+    content-align: center middle;
+    color: #ffc107;
+}
+
+.view-title {
+    height: 1;
+    padding: 0 1;
+    color: #f8f9fa;
+    text-style: bold;
+}
+
+.view-body {
+    padding: 0 1;
+    color: #adb5bd;
+}
+
+HelpScreen {
+    align: center middle;
+}
+
+#help {
+    width: 80;
+    height: 90%;
+    padding: 1 2;
+    background: #2b3035;
+    border: round #495057;
+}
+
+#help-text {
+    height: 1fr;
+    color: #f8f9fa;
+}
+
+#help-footer {
+    height: 1;
+    color: #adb5bd;
+}

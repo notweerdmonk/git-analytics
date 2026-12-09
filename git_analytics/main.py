@@ -92,7 +92,7 @@ def resolve_repo(args: argparse.Namespace) -> str:
 
 def load_tui():
     """Import the TUI lazily so server/connect paths stay Textual-free."""
-    from git_analytics.tui.app import run_tui  # type: ignore
+    from git_analytics.tui.app import run_tui
 
     return run_tui
 
