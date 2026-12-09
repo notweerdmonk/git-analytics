@@ -156,6 +156,7 @@ class GitAnalyticsApp(App[None]):
         self.active_view = "overview"
         self.payloads: Dict[Tuple[Optional[str], Optional[str]], Dict[str, Any]] = {}
         self._main_focus_pending = False
+        self._startup_focus_pending = True
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="header"):
@@ -215,6 +216,10 @@ class GitAnalyticsApp(App[None]):
         if not self._main_focus_pending:
             return
         if self.query_one("#views").display in (False, "none"):
+            # Loading: keep the flag for _show_payload. Error screen: no
+            # payload is coming, so drop it instead of leaking it.
+            if self.query_one("#error").display not in (False, "none"):
+                self._main_focus_pending = False
             return
         self._main_focus_pending = False
         self._focus_main_pane()
@@ -400,7 +405,12 @@ class GitAnalyticsApp(App[None]):
         self._focus_main_pane()
 
     def _focus_main_pane(self) -> None:
-        """Focus the first focusable widget in the active view (or itself)."""
+        """Focus the active view's first laid-out focusable descendant.
+
+        Regions can be stale (zero) right after a show flips display, in
+        which case the view itself takes focus — still in-pane, where Tab
+        can reach the widgets from there.
+        """
         view = self.query_one(f"#view-{self.active_view}", BaseView)
         for widget in view.query("*"):
             if widget.can_focus and widget.region.width > 0:
@@ -509,8 +519,11 @@ class GitAnalyticsApp(App[None]):
         self.query_one("#error").display = False
         self.query_one("#views").display = True
         self.query_one(f"#view-{self.active_view}", BaseView).render_payload(payload, self.current_preset.label)
-        if self._focus_on_range() or (self._main_focus_pending and self.focused is None):
+        if (self._startup_focus_pending or self._main_focus_pending) and (
+            self.focused is None or self._focus_on_range()
+        ):
             self._focus_main_pane()
+        self._startup_focus_pending = False
         self._main_focus_pending = False
 
     def _show_loading(self) -> None:
@@ -519,6 +532,7 @@ class GitAnalyticsApp(App[None]):
         self.query_one("#loading").display = True
 
     def _show_error(self, key: Tuple[Optional[str], Optional[str]], message: str) -> None:
+        self._main_focus_pending = False
         if key != self._key(self.current_range):
             return
         self.query_one("#loading").display = False

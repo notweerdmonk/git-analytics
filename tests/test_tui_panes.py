@@ -1,5 +1,6 @@
 """Pane focus tests: ctrl+t cycling, tab chain, focused-pane border tint."""
 
+import threading
 from datetime import date
 from typing import Any, Dict
 
@@ -351,3 +352,121 @@ async def test_tab_from_the_header_falls_back_to_the_global_chain():
         await pilot.press("tab")
         await pilot.pause()
         assert app.focused is not select
+
+
+class GatedProvider:
+    """Blocks the first fetch so tests can act during loading."""
+
+    def __init__(self) -> None:
+        self.gate = threading.Event()
+        self.calls = 0
+
+    def fetch(self, start, stop):
+        self.calls += 1
+        if self.calls == 1:
+            self.gate.wait(5)
+        return PAYLOAD
+
+
+@pytest.mark.asyncio
+async def test_view_switch_does_not_steal_focus_from_the_range_chooser():
+    """Regression: _show_payload must not yank focus on cached re-renders."""
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        select = app.query_one("#range", Select)
+        select.focus()
+        await pilot.pause()
+
+        await pilot.press("2")
+        await pilot.pause()
+        await pilot.pause()
+
+        assert app.active_view == "authors"
+        assert app.focused is select
+
+
+@pytest.mark.asyncio
+async def test_tab_away_with_menu_open_keeps_the_destination_focus():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("r")
+        await pilot.pause()
+        await pilot.pause()
+
+        await pilot.press("tab")
+        await pilot.pause()
+        await pilot.pause()
+
+        assert app.focused is app.query_one("#sidebar", ListView)
+
+
+@pytest.mark.asyncio
+async def test_tab_is_inert_in_the_help_screen():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("?")
+        await pilot.pause()
+        assert len(app.screen_stack) == 2
+
+        await pilot.press("tab")
+        await pilot.press("shift+tab")
+        await pilot.pause()
+        assert len(app.screen_stack) == 2
+
+        await pilot.press("q")
+        await pilot.pause()
+        assert len(app.screen_stack) == 1
+
+
+@pytest.mark.asyncio
+async def test_pending_focus_is_cleared_on_the_error_path():
+    app = GitAnalyticsApp(ENDPOINT, FailingProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("r")
+        await pilot.pause()
+        await pilot.pause()
+        await pilot.press("enter")
+        await pilot.pause()
+        await pilot.pause()
+
+        assert app._main_focus_pending is False
+
+
+@pytest.mark.asyncio
+async def test_selection_during_slow_fetch_still_lands_in_the_main_pane():
+    provider = GatedProvider()
+    app = GitAnalyticsApp(ENDPOINT, provider)
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause()
+
+        await pilot.press("r")
+        await pilot.pause()
+        await pilot.press("j")
+        await pilot.press("enter")
+        await pilot.pause()
+
+        provider.gate.set()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        await pilot.pause()
+
+        assert app.current_preset.key == "months:3"
+        assert _in_content(app)
+        assert app._main_focus_pending is False
