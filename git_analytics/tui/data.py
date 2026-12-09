@@ -107,9 +107,8 @@ def author_hours(payload: Dict[str, Any], author: str) -> List[int]:
     return [int((by_hour.get(hour) or {}).get(author, 0)) for hour in range(24)]
 
 
-def author_extensions(payload: Dict[str, Any], author: str) -> List[Tuple[str, int, int]]:
+def _extension_rows(raw: Dict[str, Any]) -> List[Tuple[str, int, int]]:
     """Non-empty ``(extension, insertions, deletions)`` rows, biggest first."""
-    raw = ((payload.get("language_statistics") or {}).get("files_extensions_by_author") or {}).get(author) or {}
     rows = [
         (extension, int(stats.get("insertions", 0) or 0), int(stats.get("deletions", 0) or 0))
         for extension, stats in raw.items()
@@ -117,6 +116,25 @@ def author_extensions(payload: Dict[str, Any], author: str) -> List[Tuple[str, i
     rows = [row for row in rows if row[1] or row[2]]
     rows.sort(key=lambda row: row[1] + row[2], reverse=True)
     return rows
+
+
+def author_extensions(payload: Dict[str, Any], author: str) -> List[Tuple[str, int, int]]:
+    raw = ((payload.get("language_statistics") or {}).get("files_extensions_by_author") or {}).get(author) or {}
+    return _extension_rows(raw)
+
+
+def extension_totals(payload: Dict[str, Any]) -> List[Tuple[str, int, int]]:
+    raw = (payload.get("language_statistics") or {}).get("files_extensions_total") or {}
+    return _extension_rows(raw)
+
+
+def loc_series(payload: Dict[str, Any]) -> Tuple[List[str], List[int]]:
+    """Sorted ``(dates, cumulative_lines)`` from ``lines_statistics.items``."""
+    raw = (payload.get("lines_statistics") or {}).get("items") or []
+    points = sorted(
+        (str(item.get("date", "")), int(item.get("lines", 0) or 0)) for item in raw if item.get("date")
+    )
+    return [day for day, _ in points], [lines for _, lines in points]
 
 
 def legend_markup(names: List[str], values: List[int], colors: Dict[str, str]) -> str:

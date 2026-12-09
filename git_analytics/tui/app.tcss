@@ -276,3 +276,20 @@ Card {
 #ins-del-body, #churn-body, #totals-body {
     height: 1fr;
 }
+
+#extensions-card {
+    height: 18;
+}
+
+#extensions-body, #loc-body {
+    height: 1fr;
+}
+
+#extensions-chart, #loc-chart {
+    height: 1fr;
+}
+
+#loc-card {
+    height: 16;
+    margin-top: 1;
+}

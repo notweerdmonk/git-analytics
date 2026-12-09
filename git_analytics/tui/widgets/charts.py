@@ -36,3 +36,30 @@ class BarChart(PlotextPlot):
         if ylabel:
             plot.ylabel(ylabel)
         self.refresh(layout=True)
+
+
+class LineChart(PlotextPlot):
+    def render_series(
+        self,
+        labels: List[str],
+        values: List[int],
+        color: str = "#0d6efd",
+        ylabel: str = "",
+    ) -> None:
+        plot = self.plt
+        plot.clear_figure()
+
+        if not labels or not values:
+            plot.title("no data")
+            self.refresh(layout=True)
+            return
+
+        # Plotext rejects ISO date strings, so plot by index and label a
+        # thinned subset of the x ticks.
+        plot.plot(list(range(len(values))), values, color=hex_to_rgb(color))
+        stride = max(1, len(labels) // 8)
+        ticks = list(range(0, len(labels), stride))
+        plot.xticks([float(index) for index in ticks], [labels[index] for index in ticks])
+        if ylabel:
+            plot.ylabel(ylabel)
+        self.refresh(layout=True)

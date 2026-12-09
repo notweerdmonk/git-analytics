@@ -7,8 +7,10 @@ from git_analytics.tui.data import (
     branch,
     bus_factor,
     bus_factor_style,
+    extension_totals,
     hex_to_rgb,
     legend_markup,
+    loc_series,
     summary,
     weekly_commit_types,
 )
@@ -161,3 +163,32 @@ def test_legend_markup_shows_share_or_no_data():
     assert "Ann 3 (75%)" in legend
     assert "Bob 1 (25%)" in legend
     assert legend_markup(["Ann"], [0, 0][:1], {"Ann": "#8ce99a"}) == "no data"
+
+
+def test_extension_totals_are_sorted_and_zero_rows_dropped():
+    payload = {
+        "language_statistics": {
+            "files_extensions_total": {
+                "md": {"insertions": 0, "deletions": 0},
+                "py": {"insertions": 30, "deletions": 10},
+                "js": {"insertions": 5, "deletions": 20},
+            }
+        }
+    }
+
+    assert extension_totals(payload) == [("py", 30, 10), ("js", 5, 20)]
+    assert extension_totals({}) == []
+
+
+def test_loc_series_is_sorted_and_empty_safe():
+    payload = {
+        "lines_statistics": {
+            "items": [
+                {"date": "2025-01-03", "lines": 30},
+                {"date": "2025-01-01", "lines": 10},
+            ]
+        }
+    }
+
+    assert loc_series(payload) == (["2025-01-01", "2025-01-03"], [10, 30])
+    assert loc_series({}) == ([], [])
