@@ -17,11 +17,31 @@ pip install git-analytics
 
 ## Usage
 
-To run, enter the command and open the browser at [http://localhost:8000/](http://localhost:8000/).
-
 ```sh
-git-analytics
+git-analytics              # terminal UI (default)
+git-analytics --server     # web dashboard at http://127.0.0.1:8000/
+git-analytics --connect    # terminal UI attached to a running server
 ```
+
+With no flags, `git-analytics` analyzes the current repository and opens the
+terminal dashboard. `--server` runs only the web dashboard (browser UI plus a
+JSON API on a Unix socket). `--connect [endpoint]` opens the terminal UI
+against an already running server; the endpoint may be `http://host:port`, a
+Unix socket path, or a bare `host:port` (for example `127.0.0.1:8000`).
+
+### Terminal UI keys
+
+| Key | Action |
+|---|---|
+| `1`-`4`, `o` `a` `l` `c` | Overview / Authors / Lines of code / Commits |
+| `r` | focus the range selector |
+| `R` | reload statistics |
+| `s` | toggle the sidebar |
+| `?` | help |
+| `q` / `Ctrl+C` | quit |
+
+The terminal UI needs a terminal of at least 120x40; smaller windows show a
+notice instead of the dashboard.
 
 ## Screenshots
 
