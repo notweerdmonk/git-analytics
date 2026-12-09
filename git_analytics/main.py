@@ -1,48 +1,19 @@
 import os
 from wsgiref.simple_server import make_server
 
-from git import InvalidGitRepositoryError, Repo
+from git import InvalidGitRepositoryError
 
-from git_analytics.analyzers import (
-    AuthorsStatisticsAnalyzer,
-    CommitsSummaryAnalyzer,
-    CommitTypeAnalyzer,
-    HistoricalStatisticsAnalyzer,
-    LanguageAnalyzer,
-    LinesAnalyzer,
-)
-from git_analytics.engine import CommitAnalyticsEngine, FileAnalyticsEngine
-from git_analytics.sources import GitCommitSource
+from git_analytics.factory import build_engine
 from git_analytics.web_app import create_web_app
-
-
-def make_analyzers():
-    return [
-        AuthorsStatisticsAnalyzer(),
-        CommitsSummaryAnalyzer(),
-        CommitTypeAnalyzer(),
-        HistoricalStatisticsAnalyzer(),
-        LanguageAnalyzer(),
-        LinesAnalyzer(),
-    ]
 
 
 def run():
     try:
         path_repo = os.getenv("PATH_REPO", ".")
-        repo = Repo(path_repo)
-        name_branch = repo.active_branch.name
+        engine = build_engine(path_repo, include_file_stats=True)
     except InvalidGitRepositoryError:
         print("Error: Current directory is not a git repository.")
         return
-
-    extension_stats = FileAnalyticsEngine().run()
-
-    engine = CommitAnalyticsEngine(
-        source=GitCommitSource(repo),
-        analyzers_factory=make_analyzers,
-        additional_data={"name_branch": name_branch, "extension_stats": extension_stats},
-    )
 
     web_app = create_web_app(engine=engine)
 

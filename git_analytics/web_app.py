@@ -39,3 +39,14 @@ def create_web_app(engine: CommitAnalyticsEngine) -> falcon.App:
     app.add_route("/api/statistics", analytics_resource, suffix="statistics")
 
     return app
+
+
+def create_json_app(engine: CommitAnalyticsEngine) -> falcon.App:
+    """JSON-only app for the Unix socket listener.
+
+    The local TUI never needs the static assets, and the daemon's UDS endpoint
+    is documented as JSON-only, so unknown paths (including ``/``) are 404s.
+    """
+    app = falcon.App()
+    app.add_route("/api/statistics", GitAnalyticsResource(engine), suffix="statistics")
+    return app
