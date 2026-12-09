@@ -4,13 +4,14 @@ from datetime import date
 from typing import Any, Dict
 
 import pytest
-from textual.widgets import ListView, Select
+from textual.widgets import DataTable, ListView, Select
 
 from git_analytics.client import ProviderError
 from git_analytics.endpoints import Endpoint
 from git_analytics.ranges import compute_range
 from git_analytics.tui import app as app_module
 from git_analytics.tui.app import GitAnalyticsApp
+from git_analytics.tui.views.authors import AuthorsView
 
 TODAY = date(2025, 6, 15)
 ENDPOINT = Endpoint("tcp", host="127.0.0.1", port=8000)
@@ -65,8 +66,9 @@ async def test_ctrl_t_cycles_sidebar_and_content_with_border_tint():
 
         sidebar = app.query_one("#sidebar", ListView)
         content = app.query_one("#content")
+        # Startup focus is in the main pane, so content starts tinted.
         assert _border_hex(sidebar) == MUTED
-        assert _border_hex(content) == MUTED
+        assert _border_hex(content) == PRIMARY
 
         await pilot.press("ctrl+t")
         await pilot.pause()
@@ -125,21 +127,26 @@ async def test_ctrl_t_skips_a_hidden_sidebar():
 
 
 @pytest.mark.asyncio
-async def test_tab_chain_reaches_sidebar_and_range_select():
+async def test_tab_from_the_header_reaches_the_sidebar_via_fallback():
+    """Outside both panes, Tab falls back to the global chain (header -> ...)."""
     app = GitAnalyticsApp(ENDPOINT, FakeProvider())
 
     async with app.run_test(size=(160, 48)) as pilot:
         await app.workers.wait_for_complete()
         await pilot.pause()
 
-        seen_ids = set()
-        for _ in range(8):
+        select = app.query_one("#range", Select)
+        sidebar = app.query_one("#sidebar", ListView)
+        select.focus()
+        await pilot.pause()
+
+        for _ in range(6):
             await pilot.press("tab")
             await pilot.pause()
-            seen_ids.add(getattr(app.focused, "id", None))
+            if app.focused is sidebar:
+                break
 
-        assert "sidebar" in seen_ids
-        assert "range" in seen_ids
+        assert app.focused is sidebar
 
 
 @pytest.mark.asyncio
@@ -197,3 +204,150 @@ async def test_ctrl_t_skips_the_content_pane_while_views_are_hidden():
         await pilot.pause()
         assert app.focused is sidebar
         assert _border_hex(content) == MUTED
+
+
+def _in_content(app) -> bool:
+    focused = app.focused
+    if focused is None:
+        return False
+    content = app.query_one("#content")
+    return focused is content or content in focused.ancestors
+
+
+@pytest.mark.asyncio
+async def test_startup_focus_is_in_the_main_pane():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        await pilot.pause()
+
+        assert app.focused is not app.query_one("#range", Select)
+        assert _in_content(app)
+
+
+@pytest.mark.asyncio
+async def test_range_selection_moves_focus_to_the_main_pane():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("r")
+        await pilot.pause()
+        await pilot.pause()
+        await pilot.press("j")
+        await pilot.press("enter")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        await pilot.pause()
+
+        assert app.query_one("#range", Select).expanded is False
+        assert _in_content(app)
+
+
+@pytest.mark.asyncio
+async def test_repicking_the_same_range_moves_focus_to_the_main_pane():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("r")
+        await pilot.pause()
+        await pilot.pause()
+        await pilot.press("enter")
+        await pilot.pause()
+        await pilot.pause()
+
+        assert _in_content(app)
+
+
+@pytest.mark.asyncio
+async def test_escape_cancel_also_returns_to_the_main_pane():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("r")
+        await pilot.pause()
+        await pilot.pause()
+        await pilot.press("escape")
+        await pilot.pause()
+
+        assert app.query_one("#range", Select).expanded is False
+        assert _in_content(app)
+
+
+@pytest.mark.asyncio
+async def test_tab_cycles_within_the_content_pane_only():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("2")
+        await pilot.pause()
+        await pilot.pause()
+
+        view = app.query_one("#view-authors", AuthorsView)
+        table = view.query_one("#contributions-table", DataTable)
+        table.focus()
+        await pilot.pause()
+
+        focused_seen = set()
+        for _ in range(12):
+            await pilot.press("tab")
+            await pilot.pause()
+            focused_seen.add(app.focused)
+            assert _in_content(app)
+
+        assert table in focused_seen
+
+        await pilot.press("shift+tab")
+        await pilot.pause()
+        assert _in_content(app)
+
+
+@pytest.mark.asyncio
+async def test_tab_in_the_sidebar_wraps_within_the_sidebar():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        sidebar = app.query_one("#sidebar", ListView)
+        sidebar.focus()
+        await pilot.pause()
+
+        await pilot.press("tab")
+        await pilot.pause()
+        assert app.focused is sidebar
+
+        await pilot.press("shift+tab")
+        await pilot.pause()
+        assert app.focused is sidebar
+
+
+@pytest.mark.asyncio
+async def test_tab_from_the_header_falls_back_to_the_global_chain():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        select = app.query_one("#range", Select)
+        select.focus()
+        await pilot.pause()
+
+        await pilot.press("tab")
+        await pilot.pause()
+        assert app.focused is not select

@@ -37,7 +37,7 @@ Unix socket path, or a bare `host:port` (for example `127.0.0.1:8000`).
 | `h` `j` `k` `l`, arrows | move in the sidebar, menus, dropdowns, and tables (like the arrow keys) |
 | `Ctrl+D` / `Ctrl+U` | page down / up |
 | `Ctrl+T` / `Ctrl+Shift+T` | cycle panes (sidebar / content) |
-| `Tab` / `Shift+Tab` | cycle focusable items |
+| `Tab` / `Shift+Tab` | cycle items within the current pane |
 | `r` | focus the range selector and open its menu |
 | `R` | reload statistics |
 | `s` | toggle the sidebar |

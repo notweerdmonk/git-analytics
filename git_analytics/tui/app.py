@@ -63,7 +63,7 @@ Navigation
   h j k l, arrows  move in the sidebar, menus, tables, and dropdowns
   ctrl+d / ctrl+u  page down / up
   ctrl+t / ctrl+shift+t  cycle panes (sidebar / content)
-  tab / shift+tab  cycle focusable items
+  tab / shift+tab  cycle items in the current pane
 
 Keys
   r      focus the date range and open its menu
@@ -143,6 +143,8 @@ class GitAnalyticsApp(App[None]):
         Binding("ctrl+u", "nav_page_up", "", priority=True, show=False),
         Binding("ctrl+t", "cycle_pane(1)", "Next pane", show=False),
         Binding("ctrl+shift+t", "cycle_pane(-1)", "Previous pane", show=False),
+        Binding("tab", "focus_in_pane(1)", "", priority=True, show=False),
+        Binding("shift+tab", "focus_in_pane(-1)", "", priority=True, show=False),
     ]
 
     def __init__(self, endpoint: Endpoint, provider: Optional[StatsProvider] = None) -> None:
@@ -153,6 +155,7 @@ class GitAnalyticsApp(App[None]):
         self.current_range: DateRange = compute_range(DEFAULT_PRESET)
         self.active_view = "overview"
         self.payloads: Dict[Tuple[Optional[str], Optional[str]], Dict[str, Any]] = {}
+        self._main_focus_pending = False
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="header"):
@@ -189,7 +192,32 @@ class GitAnalyticsApp(App[None]):
 
     def on_mount(self) -> None:
         self.query_one("#sidebar", ListView).index = 0
+        self.watch(self.query_one("#range", Select), "expanded", self._on_range_expanded_changed, init=False)
         self._render_or_load()
+
+    def _on_range_expanded_changed(self, old: bool, new: bool) -> None:
+        """Menu closed by a pick or escape: request main-pane focus.
+
+        At watcher time focus is still on the overlay for both cases, and
+        the Select refocuses itself right after, so focusing immediately
+        would lose. Instead set a pending flag: `_apply_pending_focus`
+        (after refresh, refocus settled) moves focus when the views are
+        displayed, and `_show_payload` consumes the flag when a fetch was
+        in flight (hiding the views clears focus to None meanwhile). A
+        tab-away blur dismiss lands here with focus already on the
+        destination widget and is ignored.
+        """
+        if old and not new and isinstance(self.focused, OptionList):
+            self._main_focus_pending = True
+            self.call_after_refresh(self._apply_pending_focus)
+
+    def _apply_pending_focus(self) -> None:
+        if not self._main_focus_pending:
+            return
+        if self.query_one("#views").display in (False, "none"):
+            return
+        self._main_focus_pending = False
+        self._focus_main_pane()
 
     def on_resize(self, event: events.Resize) -> None:
         too_small = event.size.width < MIN_WIDTH or event.size.height < MIN_HEIGHT
@@ -369,13 +397,54 @@ class GitAnalyticsApp(App[None]):
             sidebar.focus()
             return
 
+        self._focus_main_pane()
+
+    def _focus_main_pane(self) -> None:
+        """Focus the first focusable widget in the active view (or itself)."""
         view = self.query_one(f"#view-{self.active_view}", BaseView)
         for widget in view.query("*"):
             if widget.can_focus and widget.region.width > 0:
                 widget.focus()
                 return
-        if view.region.width > 0:
-            view.focus()
+        view.focus()
+
+    def _focus_on_range(self) -> bool:
+        """True when focus sits on the range chooser or its open overlay."""
+        focused = self.focused
+        if focused is None:
+            return False
+        if isinstance(focused, OptionList):
+            return True
+        matches = self.query("#range")
+        return bool(matches) and focused is matches.first(Select)
+
+    def action_focus_in_pane(self, direction: int = 1) -> None:
+        """Tab within the current pane; fall through to global tab outside.
+
+        Panes are the sidebar and the content area (the same pair ctrl+t
+        cycles). Focus in the header (range chooser) is in no pane, so the
+        action raises SkipAction and Textual's default chain applies.
+        """
+        focused = self.focused
+        if focused is None or isinstance(self.screen, HelpScreen):
+            raise SkipAction
+
+        panes = [self.query_one("#sidebar", ListView), self.query_one("#content", Vertical)]
+        pane = next(
+            (candidate for candidate in panes if focused is candidate or candidate in focused.ancestors),
+            None,
+        )
+        if pane is None:
+            raise SkipAction
+
+        items: List[Any] = []
+        if pane.can_focus and pane.region.width > 0:
+            items.append(pane)
+        items.extend(w for w in pane.query("*") if w.can_focus and w.region.width > 0)
+
+        if focused not in items or len(items) < 1:
+            raise SkipAction
+        items[(items.index(focused) + direction) % len(items)].focus()
 
     def action_reload(self) -> None:
         self.payloads.clear()
@@ -440,6 +509,9 @@ class GitAnalyticsApp(App[None]):
         self.query_one("#error").display = False
         self.query_one("#views").display = True
         self.query_one(f"#view-{self.active_view}", BaseView).render_payload(payload, self.current_preset.label)
+        if self._focus_on_range() or (self._main_focus_pending and self.focused is None):
+            self._focus_main_pane()
+        self._main_focus_pending = False
 
     def _show_loading(self) -> None:
         self.query_one("#error").display = False
