@@ -210,3 +210,113 @@ async def test_hjkl_navigate_the_contributions_table():
         await pilot.press("k")
         await pilot.pause()
         assert tuple(table.cursor_coordinate) == (0, 0)
+
+
+@pytest.mark.asyncio
+async def test_open_range_menu_gates_app_actions():
+    """With the dropdown open, app keys must not leak behind the menu."""
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("r")
+        await pilot.pause()
+        await pilot.pause()
+
+        select = app.query_one("#range", Select)
+        assert select.expanded is True
+
+        await pilot.press("a")
+        await pilot.pause()
+        assert app.active_view == "overview"
+        assert select.expanded is True
+
+        await pilot.press("?")
+        await pilot.pause()
+        assert len(app.screen_stack) == 1
+        assert select.expanded is True
+
+        await pilot.press("r")
+        await pilot.pause()
+        assert select.expanded is True
+
+        await pilot.press("q")
+        await pilot.pause()
+        assert select.expanded is True
+
+        await pilot.press("escape")
+        await pilot.pause()
+        assert select.expanded is False
+
+
+@pytest.mark.asyncio
+async def test_nav_keys_are_inert_in_the_help_screen():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("?")
+        await pilot.pause()
+        assert len(app.screen_stack) == 2
+
+        await pilot.press("j")
+        await pilot.press("ctrl+d")
+        await pilot.press("l")
+        await pilot.pause()
+
+        assert len(app.screen_stack) == 2
+        assert app.active_view == "overview"
+
+        await pilot.press("q")
+        await pilot.pause()
+        assert len(app.screen_stack) == 1
+
+
+@pytest.mark.asyncio
+async def test_ctrl_d_and_ctrl_u_page_the_contributions_table():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("2")
+        await pilot.pause()
+        await pilot.pause()
+
+        view = app.query_one("#view-authors", AuthorsView)
+        table = view.query_one("#contributions-table", DataTable)
+        table.focus()
+        await pilot.pause()
+        assert tuple(table.cursor_coordinate) == (0, 0)
+
+        await pilot.press("ctrl+d")
+        await pilot.pause()
+        assert tuple(table.cursor_coordinate) == (1, 0)
+
+        await pilot.press("ctrl+u")
+        await pilot.pause()
+        assert tuple(table.cursor_coordinate) == (0, 0)
+
+
+@pytest.mark.asyncio
+async def test_nav_keys_at_boundaries_are_harmless():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        sidebar = app.query_one("#sidebar", ListView)
+        sidebar.focus()
+        await pilot.pause()
+
+        await pilot.press("k")
+        await pilot.press("h")
+        await pilot.pause()
+        assert sidebar.index == 0
+        assert app.active_view == "overview"

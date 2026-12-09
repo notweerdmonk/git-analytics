@@ -76,6 +76,11 @@ Ranges
   Last 6 months, Last year, All the time.
 """
 
+# App actions suspended while the range dropdown is open (see check_action).
+_MENU_GATED_ACTIONS = frozenset(
+    {"quit", "show_view", "focus_range", "reload", "help", "toggle_sidebar", "focus_sidebar", "cycle_pane"}
+)
+
 # Vim-style keys mapped to the Textual actions the arrow/page keys trigger.
 # The first candidate that exists (and does not raise SkipAction) wins, so
 # cursor widgets use cursor_* and scrollables fall back to scroll_*.
@@ -212,7 +217,12 @@ class GitAnalyticsApp(App[None]):
         priority `nav_right` binding wins whenever a navigable widget is
         focused.
         """
-        if event.key == "l" and not isinstance(self.screen, HelpScreen):
+        if (
+            event.key == "l"
+            and not isinstance(self.screen, HelpScreen)
+            and not self._range_expanded()
+            and self._nav_target() is None
+        ):
             self.action_show_view("loc")
             event.prevent_default()
             event.stop()
@@ -223,8 +233,7 @@ class GitAnalyticsApp(App[None]):
             return False
         target = self._nav_target()
         if target is not None:
-            self._dispatch_nav(target, key)
-            return True
+            return self._dispatch_nav(target, key)
         if key in ("j", "k", "ctrl+d", "ctrl+u"):
             view = self.query_one(f"#view-{self.active_view}", BaseView)
             return self._dispatch_nav(view, key)
@@ -255,15 +264,17 @@ class GitAnalyticsApp(App[None]):
             raise SkipAction
 
     def _nav_target(self) -> Optional[Any]:
+        # Note: the open dropdown's SelectOverlay subclasses OptionList, so
+        # the isinstance check already catches it when it has focus.
         focused = self.focused
         if isinstance(focused, (ListView, DataTable, OptionList)):
             return focused
-        if focused is not None and type(focused).__name__ == "SelectOverlay":
-            options = self.query(OptionList)
-            return options.first() if options else None
         return None
 
     def _dispatch_nav(self, target: Any, key: str) -> bool:
+        # Direct calls (not run_action): every current target's actions are
+        # synchronous. If a future target had an async action, switch to
+        # run_action and await it here.
         for action in NAV_ACTIONS[key]:
             method = getattr(target, f"action_{action}", None)
             if method is None:
@@ -292,9 +303,26 @@ class GitAnalyticsApp(App[None]):
         select.action_show_overlay()
 
     def action_focus_sidebar(self) -> None:
+        if self.size.width < MIN_WIDTH or self.size.height < MIN_HEIGHT:
+            return
         sidebar = self.query_one("#sidebar", ListView)
         sidebar.display = True
         sidebar.focus()
+
+    def _range_expanded(self) -> bool:
+        matches = self.query("#range")
+        return bool(matches) and matches.first(Select).expanded
+
+    def check_action(self, action: str, parameters: Tuple[Any, ...]) -> Optional[bool]:
+        """Disable app actions while the range dropdown is open.
+
+        With type-to-search off, letter keys reach app bindings even with
+        the menu expanded (`q` would quit, `a` switch views behind the
+        menu). Navigation actions (`nav_*`) stay enabled.
+        """
+        if action in _MENU_GATED_ACTIONS and self._range_expanded():
+            return False
+        return True
 
     def action_cycle_pane(self, direction: int = 1) -> None:
         """Cycle focus between panes (sidebar/content), skipping hidden ones.
