@@ -329,7 +329,9 @@ async def test_footer_endpoint_width_is_bounded_at_minimum_size():
     async with app.run_test(size=(120, 40)) as pilot:
         await settle(app, pilot)
 
-        assert app.query_one("#footer-endpoint").region.width <= 60
+        endpoint = app.query_one("#footer-endpoint")
+        assert endpoint.region.width <= 60
+        assert str(endpoint.content).endswith("…")
 
 
 @pytest.mark.asyncio

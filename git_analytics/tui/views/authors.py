@@ -180,3 +180,4 @@ class AuthorsView(BaseView):
             stats = authors(self.payload)
             names = list(stats)
             self._render_donuts(names, stats, author_colors(names))
+            self._refresh_author_donuts(self.payload, names)

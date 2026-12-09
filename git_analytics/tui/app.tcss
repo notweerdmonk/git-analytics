@@ -95,8 +95,8 @@ Footer {
 }
 
 #footer-endpoint {
-    width: auto;
-    max-width: 50%;
+    width: 50%;
+    height: 1;
     padding: 0 1;
     color: #adb5bd;
 }
@@ -242,7 +242,6 @@ Card {
 
 .chart-legend {
     height: auto;
-    max-height: 4;
     padding: 0 1;
     color: #adb5bd;
 }

@@ -7,5 +7,4 @@ __pycache__
 htmlcov/
 build/
 dist/
-poetry.lock
 coverage.xml

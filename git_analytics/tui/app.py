@@ -225,6 +225,7 @@ class GitAnalyticsApp(App[None]):
         self._focus_main_pane()
 
     def on_resize(self, event: events.Resize) -> None:
+        self.query_one("#footer-endpoint", Static).update(self._footer_endpoint_text())
         too_small = event.size.width < MIN_WIDTH or event.size.height < MIN_HEIGHT
         for selector in ("#header", "#body", "#footer-row"):
             for widget in self.query(selector):
@@ -510,7 +511,13 @@ class GitAnalyticsApp(App[None]):
             self._show_payload(payload)
 
     def _footer_endpoint_text(self) -> str:
-        return escape(f"{self.endpoint.kind.upper()} {self.endpoint.display()}")
+        text = f"{self.endpoint.kind.upper()} {self.endpoint.display()}"
+        # The label gets at most half the footer row (see TCSS); crop long
+        # socket paths with an ellipsis instead of wrapping out of the row.
+        budget = max(self.size.width // 2 - 2, 8)
+        if len(text) > budget:
+            text = text[: budget - 1] + "…"
+        return escape(text)
 
     def _show_payload(self, payload: Dict[str, Any]) -> None:
         name = repo_name(payload)

@@ -139,3 +139,60 @@ async def test_authors_view_survives_reload_without_duplicate_ids():
         assert len(collapsibles) == 2
         assert {item.title for item in collapsibles} == {"Ann", "Bob"}
         assert view.query_one("#contributions-table", DataTable).row_count == 2
+
+
+@pytest.mark.asyncio
+async def test_accordion_donut_rerenders_on_terminal_resize():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("2")
+        await pilot.pause()
+        await pilot.pause()
+
+        view = app.query_one("#view-authors", AuthorsView)
+        collapsible = view.query_one(Collapsible)
+        # Programmatic expand: at 120x40 the accordion title is below the fold.
+        collapsible.collapsed = False
+        await pilot.pause()
+        await pilot.pause()
+
+        donut = view.query_one("#author-0 BrailleDonut", BrailleDonut)
+        before = str(donut.render())
+
+        await pilot.resize_terminal(200, 55)
+        await pilot.pause()
+        await pilot.pause()
+
+        after = str(donut.render())
+        assert after.strip()
+        assert after != before
+
+
+@pytest.mark.asyncio
+async def test_churn_legend_lists_all_authors():
+    payload = {
+        "authors_statistics": {
+            "authors": {
+                f"Author{i}": {"commits": 1, "insertions": 10 * (i + 1), "deletions": 1}
+                for i in range(6)
+            }
+        }
+    }
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider(payload))
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("2")
+        await pilot.pause()
+        await pilot.pause()
+
+        view = app.query_one("#view-authors", AuthorsView)
+        legend = str(view.query_one("#churn-legend", Static).render())
+        for index in range(6):
+            assert f"Author{index}" in legend
