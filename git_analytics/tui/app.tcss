@@ -125,3 +125,74 @@ HelpScreen {
     height: 1;
     color: #adb5bd;
 }
+
+Card {
+    background: #2b3035;
+    border: round #495057;
+}
+
+.card-title {
+    height: 1;
+    padding: 0 1;
+    background: #343a40;
+    color: #f8f9fa;
+    text-style: bold;
+}
+
+#overview-top {
+    height: 9;
+}
+
+#general-stats {
+    width: 2fr;
+    height: 1fr;
+    margin-right: 1;
+}
+
+#bus-factor-card {
+    width: 1fr;
+    height: 1fr;
+}
+
+#stats-panel {
+    height: 1fr;
+    padding: 0 1;
+}
+
+#bus-factor {
+    height: 1fr;
+    content-align: center middle;
+    text-style: bold;
+}
+
+#bus-factor.danger {
+    color: #dc3545;
+}
+
+#bus-factor.warning {
+    color: #ffc107;
+}
+
+#bus-factor.success {
+    color: #198754;
+}
+
+#weekly-card {
+    height: 22;
+    margin-top: 1;
+}
+
+#weekly-body {
+    height: 1fr;
+}
+
+#weekly-chart {
+    height: 1fr;
+}
+
+#weekly-legend {
+    height: auto;
+    max-height: 2;
+    padding: 0 1;
+    color: #adb5bd;
+}

@@ -243,7 +243,7 @@ class GitAnalyticsApp(App[None]):
         self.query_one("#loading").display = False
         self.query_one("#error").display = False
         self.query_one("#views").display = True
-        self.query_one(f"#view-{self.active_view}", BaseView).render_payload(payload)
+        self.query_one(f"#view-{self.active_view}", BaseView).render_payload(payload, self.current_preset.label)
 
     def _show_loading(self) -> None:
         self.query_one("#error").display = False

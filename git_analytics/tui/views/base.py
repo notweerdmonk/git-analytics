@@ -22,6 +22,6 @@ class BaseView(VerticalScroll):
         yield Static(self.VIEW_TITLE, classes="view-title")
         yield Static("", classes="view-body")
 
-    def render_payload(self, payload: Dict[str, Any]) -> None:
+    def render_payload(self, payload: Dict[str, Any], range_label: str = "") -> None:
         self.payload = payload
         self.query_one(".view-body", Static).update(f"{len(payload)} data sections loaded.")
