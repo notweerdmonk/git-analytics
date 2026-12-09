@@ -7,11 +7,14 @@ from git_analytics.tui.data import (
     branch,
     bus_factor,
     bus_factor_style,
+    day_of_month_series,
     extension_totals,
     hex_to_rgb,
+    hour_series,
     legend_markup,
     loc_series,
     summary,
+    weekday_series,
     weekly_commit_types,
 )
 
@@ -192,3 +195,48 @@ def test_loc_series_is_sorted_and_empty_safe():
 
     assert loc_series(payload) == (["2025-01-01", "2025-01-03"], [10, 30])
     assert loc_series({}) == ([], [])
+
+
+HISTORY_PAYLOAD = {
+    "historical_statistics": {
+        "hour_of_day": {"9": {"Ann": 2}, "10": {"Bob": 1, "Ann": 1}},
+        "day_of_week": {"Monday": {"Ann": 3}, "Sunday": {"Bob": 2}},
+        "day_of_month": {"5": {"Ann": 4}},
+    }
+}
+
+
+def test_hour_series_zero_fills_and_sorts_authors():
+    labels, names, rows = hour_series(HISTORY_PAYLOAD)
+
+    assert labels == [str(hour) for hour in range(24)]
+    assert names == ["Ann", "Bob"]
+    assert rows[0][9] == 2
+    assert rows[0][10] == 1
+    assert rows[1][10] == 1
+    assert rows[1][9] == 0
+
+
+def test_weekday_series_keeps_week_order():
+    labels, names, rows = weekday_series(HISTORY_PAYLOAD)
+
+    assert labels[0] == "Monday"
+    assert labels[6] == "Sunday"
+    assert rows[names.index("Ann")][0] == 3
+    assert rows[names.index("Bob")][6] == 2
+
+
+def test_day_of_month_series_has_31_labels():
+    labels, names, rows = day_of_month_series(HISTORY_PAYLOAD)
+
+    assert len(labels) == 31
+    assert labels[4] == "5"
+    assert rows[names.index("Ann")][4] == 4
+
+
+def test_history_series_are_empty_safe():
+    for series in (hour_series, weekday_series, day_of_month_series):
+        _, names, rows = series({})
+
+        assert names == []
+        assert rows == []

@@ -145,3 +145,37 @@ def legend_markup(names: List[str], values: List[int], colors: Dict[str, str]) -
         f"[{colors[name]}]●[/] {name} {value:,} ({value * 100 / total:.0f}%)"
         for name, value in zip(names, values)
     )
+
+
+WEEKDAY_LABELS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+def _history_series(
+    section: Dict[str, Any], labels: List[str], numeric_keys: bool = False
+) -> Tuple[List[str], List[str], List[List[int]]]:
+    """``(labels, sorted_authors, rows)`` for stacked per-author bars."""
+    if numeric_keys:
+        # JSON turns int hour/day keys into strings.
+        by_number = {int(key): value or {} for key, value in section.items()}
+        label_rows = [by_number.get(int(label), {}) for label in labels]
+    else:
+        label_rows = [section.get(label) or {} for label in labels]
+
+    names = sorted({name for row in label_rows for name in row})
+    rows = [[int(row.get(name, 0) or 0) for row in label_rows] for name in names]
+    return labels, names, rows
+
+
+def hour_series(payload: Dict[str, Any]) -> Tuple[List[str], List[str], List[List[int]]]:
+    section = (payload.get("historical_statistics") or {}).get("hour_of_day") or {}
+    return _history_series(section, [str(hour) for hour in range(24)], numeric_keys=True)
+
+
+def weekday_series(payload: Dict[str, Any]) -> Tuple[List[str], List[str], List[List[int]]]:
+    section = (payload.get("historical_statistics") or {}).get("day_of_week") or {}
+    return _history_series(section, list(WEEKDAY_LABELS))
+
+
+def day_of_month_series(payload: Dict[str, Any]) -> Tuple[List[str], List[str], List[List[int]]]:
+    section = (payload.get("historical_statistics") or {}).get("day_of_month") or {}
+    return _history_series(section, [str(day) for day in range(1, 32)], numeric_keys=True)

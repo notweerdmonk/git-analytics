@@ -293,3 +293,19 @@ Card {
     height: 16;
     margin-top: 1;
 }
+
+#hour-card, #weekday-card, #day-card {
+    height: 14;
+}
+
+#weekday-card, #day-card {
+    margin-top: 1;
+}
+
+#hour-chart, #weekday-chart, #day-chart {
+    height: 1fr;
+}
+
+#hour-body, #weekday-body, #day-body {
+    height: 1fr;
+}
