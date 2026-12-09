@@ -3,11 +3,11 @@ from datetime import datetime
 
 import falcon  # type: ignore
 
-from git_analytics.engine import CommitAnalyticsEngine
+from git_analytics.interfaces import StatsEngine
 
 
 class GitAnalyticsResource:
-    def __init__(self, engine: CommitAnalyticsEngine) -> None:
+    def __init__(self, engine: StatsEngine) -> None:
         self._engine = engine
 
     def on_get_index(self, req, resp):
@@ -29,7 +29,7 @@ class GitAnalyticsResource:
         resp.media = result
 
 
-def create_web_app(engine: CommitAnalyticsEngine) -> falcon.App:
+def create_web_app(engine: StatsEngine) -> falcon.App:
     app = falcon.App()
     analytics_resource = GitAnalyticsResource(engine)
 
@@ -41,7 +41,7 @@ def create_web_app(engine: CommitAnalyticsEngine) -> falcon.App:
     return app
 
 
-def create_json_app(engine: CommitAnalyticsEngine) -> falcon.App:
+def create_json_app(engine: StatsEngine) -> falcon.App:
     """JSON-only app for the Unix socket listener.
 
     The local TUI never needs the static assets, and the daemon's UDS endpoint
