@@ -1,8 +1,14 @@
 from git_analytics.tui.data import (
+    author_colors,
+    author_commit_types,
+    author_extensions,
+    author_hours,
+    authors,
     branch,
     bus_factor,
     bus_factor_style,
     hex_to_rgb,
+    legend_markup,
     summary,
     weekly_commit_types,
 )
@@ -83,3 +89,75 @@ def test_weekly_extra_types_are_appended_alphabetically():
 def test_hex_to_rgb():
     assert hex_to_rgb("#74c0fc") == (116, 192, 252)
     assert hex_to_rgb("adb5bd") == (173, 181, 189)
+
+
+AUTHORS_PAYLOAD = {
+    "authors_statistics": {
+        "authors": {
+            "Zoe": {"commits": 2, "insertions": 10, "deletions": 5},
+            "Ann": {"commits": 5, "insertions": 100, "deletions": 20},
+        }
+    },
+    "commit_type": {"author_commit_type_counter": {"Ann": {"fix": 1, "feature": 2}}},
+    "historical_statistics": {"hour_of_day": {"9": {"Ann": 3}, "10": {"Ann": 1}}},
+    "language_statistics": {
+        "files_extensions_by_author": {
+            "Ann": {
+                "py": {"insertions": 10, "deletions": 2},
+                "md": {"insertions": 0, "deletions": 0},
+                "js": {"insertions": 1, "deletions": 4},
+            }
+        }
+    },
+}
+
+
+def test_authors_are_sorted_with_int_fields():
+    values = authors(AUTHORS_PAYLOAD)
+
+    assert list(values) == ["Ann", "Zoe"]
+    assert values["Ann"] == {"commits": 5, "insertions": 100, "deletions": 20}
+
+
+def test_authors_missing_sections_are_safe():
+    assert authors({}) == {}
+    assert author_commit_types({}, "Ann") == ([], [])
+    assert author_hours({}, "Ann") == [0] * 24
+    assert author_extensions({}, "Ann") == []
+
+
+def test_author_colors_are_stable():
+    first = author_colors(["Ann", "Bob"])
+    second = author_colors(["Ann", "Bob"])
+
+    assert first == second
+    assert first["Ann"] != first["Bob"]
+
+
+def test_author_commit_types_use_the_canonical_order():
+    types, counts = author_commit_types(AUTHORS_PAYLOAD, "Ann")
+
+    assert types == ["feature", "fix"]
+    assert counts == [2, 1]
+
+
+def test_author_hours_accept_string_keys():
+    hours = author_hours(AUTHORS_PAYLOAD, "Ann")
+
+    assert len(hours) == 24
+    assert hours[9] == 3
+    assert hours[10] == 1
+
+
+def test_author_extensions_are_sorted_and_zero_rows_dropped():
+    rows = author_extensions(AUTHORS_PAYLOAD, "Ann")
+
+    assert rows == [("py", 10, 2), ("js", 1, 4)]
+
+
+def test_legend_markup_shows_share_or_no_data():
+    legend = legend_markup(["Ann", "Bob"], [3, 1], {"Ann": "#8ce99a", "Bob": "#f783ac"})
+
+    assert "Ann 3 (75%)" in legend
+    assert "Bob 1 (25%)" in legend
+    assert legend_markup(["Ann"], [0, 0][:1], {"Ann": "#8ce99a"}) == "no data"

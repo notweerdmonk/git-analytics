@@ -8,7 +8,7 @@ from git_analytics.ranges import compute_range
 from git_analytics.tui import app as app_module
 from git_analytics.tui.app import GitAnalyticsApp
 from git_analytics.tui.views.overview import BusFactorBadge, StatsPanel
-from git_analytics.tui.widgets import StackedBarChart
+from git_analytics.tui.widgets import BarChart
 
 TODAY = date(2025, 6, 15)
 ENDPOINT = Endpoint("tcp", host="127.0.0.1", port=8000)
@@ -87,7 +87,7 @@ async def test_overview_weekly_chart_renders():
         await app.workers.wait_for_complete()
         await pilot.pause()
 
-        chart = app.query_one("#weekly-chart", StackedBarChart)
+        chart = app.query_one("#weekly-chart", BarChart)
         assert str(chart.render()).strip()
 
         legend = str(app.query_one("#weekly-legend").render())
@@ -109,5 +109,5 @@ async def test_overview_missing_sections_use_placeholders():
         assert "Branch:" not in stats
         assert "—" in stats
 
-        chart = app.query_one("#weekly-chart", StackedBarChart)
+        chart = app.query_one("#weekly-chart", BarChart)
         assert str(chart.render()).strip()

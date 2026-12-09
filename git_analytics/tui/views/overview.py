@@ -15,7 +15,7 @@ from git_analytics.tui.data import (
     weekly_commit_types,
 )
 from git_analytics.tui.views.base import BaseView
-from git_analytics.tui.widgets import Card, StackedBarChart
+from git_analytics.tui.widgets import BarChart, Card
 
 MISSING = "—"
 
@@ -68,7 +68,7 @@ class OverviewView(BaseView):
         with Horizontal(id="overview-top"):
             yield Card("General statistics", StatsPanel(id="stats-panel"), id="general-stats")
             yield Card("Bus Factor", BusFactorBadge(id="bus-factor"), id="bus-factor-card")
-        weekly_body = Vertical(StackedBarChart(id="weekly-chart"), Static(id="weekly-legend"), id="weekly-body")
+        weekly_body = Vertical(BarChart(id="weekly-chart"), Static(id="weekly-legend"), id="weekly-body")
         yield Card("Weekly commit types", weekly_body, id="weekly-card")
 
     def render_payload(self, payload: Dict[str, Any], range_label: str = "") -> None:
@@ -78,7 +78,7 @@ class OverviewView(BaseView):
 
         weeks, rows = weekly_commit_types(payload)
         names = list(rows)
-        self.query_one("#weekly-chart", StackedBarChart).render_series(
+        self.query_one("#weekly-chart", BarChart).render_series(
             weeks,
             [rows[name] for name in names],
             [COMMIT_TYPE_COLORS.get(name, "#dee2e6") for name in names],

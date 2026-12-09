@@ -1,0 +1,110 @@
+from datetime import date
+from typing import Any, Dict, Optional
+
+import pytest
+from textual.widgets import Collapsible, DataTable, Static
+
+from git_analytics.endpoints import Endpoint
+from git_analytics.ranges import compute_range
+from git_analytics.tui import app as app_module
+from git_analytics.tui.app import GitAnalyticsApp
+from git_analytics.tui.views.authors import AuthorsView
+from git_analytics.tui.widgets import BarChart, BrailleDonut
+
+TODAY = date(2025, 6, 15)
+ENDPOINT = Endpoint("tcp", host="127.0.0.1", port=8000)
+PAYLOAD: Dict[str, Any] = {
+    "authors_statistics": {
+        "authors": {
+            "Ann": {"commits": 3, "insertions": 100, "deletions": 10},
+            "Bob": {"commits": 1, "insertions": 20, "deletions": 40},
+        }
+    },
+    "language_statistics": {
+        "files_extensions_by_author": {
+            "Ann": {
+                "py": {"insertions": 80, "deletions": 5},
+                "md": {"insertions": 20, "deletions": 5},
+            },
+            "Bob": {"py": {"insertions": 20, "deletions": 40}},
+        }
+    },
+    "commit_type": {
+        "author_commit_type_counter": {
+            "Ann": {"feature": 2, "fix": 1},
+            "Bob": {"fix": 1},
+        }
+    },
+    "historical_statistics": {"hour_of_day": {"9": {"Ann": 2}, "10": {"Bob": 1}}},
+}
+
+
+class FakeProvider:
+    def __init__(self, payload: Optional[Dict[str, Any]] = None) -> None:
+        self.payload = PAYLOAD if payload is None else payload
+
+    def fetch(self, start, stop):
+        return self.payload
+
+
+@pytest.fixture(autouse=True)
+def fixed_today(monkeypatch):
+    real = compute_range
+    monkeypatch.setattr(app_module, "compute_range", lambda preset: real(preset, today=TODAY))
+
+
+@pytest.mark.asyncio
+async def test_authors_view_renders_charts_donuts_table_and_accordion():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("2")
+        await pilot.pause()
+        await pilot.pause()
+
+        view = app.query_one("#view-authors", AuthorsView)
+
+        chart = view.query_one("#ins-del-chart", BarChart)
+        assert str(chart.render()).strip()
+
+        legend = str(view.query_one("#ins-del-legend", Static).render())
+        assert "Insertions" in legend
+        assert "Deletions" in legend
+
+        churn_donut = view.query_one("#churn-donut", BrailleDonut)
+        churn_rendered = str(churn_donut.render())
+        assert any(0x2800 <= ord(char) <= 0x28FF for char in churn_rendered)
+        totals_rendered = str(view.query_one("#totals-donut", BrailleDonut).render())
+        assert any(0x2800 <= ord(char) <= 0x28FF for char in totals_rendered)
+
+        churn_legend = str(view.query_one("#churn-legend", Static).render())
+        assert "Ann 110" in churn_legend
+        assert "Bob 60" in churn_legend
+
+        table = view.query_one("#contributions-table", DataTable)
+        assert table.row_count == 2
+
+        collapsibles = list(view.query(Collapsible))
+        assert len(collapsibles) == 2
+        assert {item.title for item in collapsibles} == {"Ann", "Bob"}
+
+
+@pytest.mark.asyncio
+async def test_authors_view_handles_a_missing_payload():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider({}))
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("2")
+        await pilot.pause()
+        await pilot.pause()
+
+        view = app.query_one("#view-authors", AuthorsView)
+        assert view.query_one("#contributions-table", DataTable).row_count == 0
+        assert list(view.query(Collapsible)) == []
+        assert str(view.query_one("#ins-del-chart", BarChart).render()).strip()

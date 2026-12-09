@@ -61,3 +61,69 @@ def weekly_commit_types(payload: Dict[str, Any]) -> Tuple[List[str], Dict[str, L
 def hex_to_rgb(value: str) -> Tuple[int, int, int]:
     value = value.lstrip("#")
     return int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16)
+
+
+# Bootstrap palette copied from the web (static/js/git-analytics.js).
+BOOTSTRAP_COLORS = (
+    "#74c0fc", "#ced4da", "#8ce99a", "#ffa8a8", "#ffe066",
+    "#66d9e8", "#b197fc", "#ffc078", "#63e6be", "#d0bfff",
+    "#faa2c1", "#b2f2bb", "#f783ac", "#adb5bd", "#f1f3f5",
+    "#868e96", "#e9ecef", "#495057", "#a5d8ff", "#ffd8a8",
+)
+
+INSERTIONS_COLOR = "#8ce99a"
+DELETIONS_COLOR = "#f783ac"
+
+
+def authors(payload: Dict[str, Any]) -> Dict[str, Dict[str, int]]:
+    """Per-author commits/insertions/deletions, sorted by author name."""
+    raw = (payload.get("authors_statistics") or {}).get("authors") or {}
+    result: Dict[str, Dict[str, int]] = {}
+    for name in sorted(raw):
+        stats = raw[name] or {}
+        result[name] = {
+            "commits": int(stats.get("commits", 0) or 0),
+            "insertions": int(stats.get("insertions", 0) or 0),
+            "deletions": int(stats.get("deletions", 0) or 0),
+        }
+    return result
+
+
+def author_colors(names: List[str]) -> Dict[str, str]:
+    return {name: BOOTSTRAP_COLORS[index % len(BOOTSTRAP_COLORS)] for index, name in enumerate(names)}
+
+
+def author_commit_types(payload: Dict[str, Any], author: str) -> Tuple[List[str], List[int]]:
+    raw = ((payload.get("commit_type") or {}).get("author_commit_type_counter") or {}).get(author) or {}
+    present = set(raw)
+    types = [commit_type for commit_type in COMMIT_TYPE_ORDER if commit_type in present]
+    types.extend(sorted(present - set(types)))
+    return types, [int(raw[commit_type]) for commit_type in types]
+
+
+def author_hours(payload: Dict[str, Any], author: str) -> List[int]:
+    raw = (payload.get("historical_statistics") or {}).get("hour_of_day") or {}
+    by_hour = {int(key): value for key, value in raw.items()}
+    return [int((by_hour.get(hour) or {}).get(author, 0)) for hour in range(24)]
+
+
+def author_extensions(payload: Dict[str, Any], author: str) -> List[Tuple[str, int, int]]:
+    """Non-empty ``(extension, insertions, deletions)`` rows, biggest first."""
+    raw = ((payload.get("language_statistics") or {}).get("files_extensions_by_author") or {}).get(author) or {}
+    rows = [
+        (extension, int(stats.get("insertions", 0) or 0), int(stats.get("deletions", 0) or 0))
+        for extension, stats in raw.items()
+    ]
+    rows = [row for row in rows if row[1] or row[2]]
+    rows.sort(key=lambda row: row[1] + row[2], reverse=True)
+    return rows
+
+
+def legend_markup(names: List[str], values: List[int], colors: Dict[str, str]) -> str:
+    total = sum(values)
+    if not total:
+        return "no data"
+    return "\n".join(
+        f"[{colors[name]}]●[/] {name} {value:,} ({value * 100 / total:.0f}%)"
+        for name, value in zip(names, values)
+    )

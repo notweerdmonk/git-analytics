@@ -196,3 +196,83 @@ Card {
     padding: 0 1;
     color: #adb5bd;
 }
+
+#ins-del-card {
+    height: 14;
+}
+
+#ins-del-chart {
+    height: 1fr;
+}
+
+#donut-row {
+    height: 18;
+    margin-top: 1;
+}
+
+#churn-card, #totals-card {
+    width: 1fr;
+    height: 1fr;
+}
+
+#churn-card {
+    margin-right: 1;
+}
+
+#churn-donut, #totals-donut {
+    height: 1fr;
+}
+
+.chart-legend {
+    height: auto;
+    max-height: 4;
+    padding: 0 1;
+    color: #adb5bd;
+}
+
+#accordion-card {
+    height: auto;
+    margin-top: 1;
+}
+
+#authors-accordion {
+    height: auto;
+}
+
+.author-body {
+    height: auto;
+    padding: 0 1;
+}
+
+.author-label {
+    height: 1;
+    color: #adb5bd;
+    text-style: bold;
+}
+
+.author-ext {
+    height: 8;
+}
+
+.author-row {
+    height: 12;
+}
+
+.author-types {
+    width: 1fr;
+    height: 1fr;
+}
+
+.author-hours {
+    width: 2fr;
+    height: 1fr;
+}
+
+#contributions-card {
+    height: 14;
+    margin-top: 1;
+}
+
+#ins-del-body, #churn-body, #totals-body {
+    height: 1fr;
+}
