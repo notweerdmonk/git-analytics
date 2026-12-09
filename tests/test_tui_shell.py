@@ -285,3 +285,48 @@ async def test_sidebar_toggles():
         await pilot.press("s")
         await pilot.pause()
         assert app.query_one("#sidebar").display is True
+
+
+class ChangingProvider:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def fetch(self, start, stop):
+        self.calls += 1
+        name = "first-repo" if self.calls == 1 else "second-repo"
+        return dict(PAYLOAD, additional_data={"name_repo": name})
+
+
+@pytest.mark.asyncio
+async def test_title_updates_when_the_range_changes():
+    app = GitAnalyticsApp(ENDPOINT, ChangingProvider())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot)
+        assert "first-repo" in str(app.query_one("#logo").content)
+
+        app.apply_preset(get_preset("days:7"))
+        await settle(app, pilot)
+        assert "second-repo" in str(app.query_one("#logo").content)
+
+
+@pytest.mark.asyncio
+async def test_repository_name_is_escaped_not_markup():
+    payload = dict(PAYLOAD, additional_data={"name_repo": "repo[red]evil"})
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider(payload))
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot)
+
+        assert "[red]evil" in str(app.query_one("#logo").render())
+
+
+@pytest.mark.asyncio
+async def test_footer_endpoint_width_is_bounded_at_minimum_size():
+    long_endpoint = Endpoint("uds", path="/tmp/" + "x" * 80 + "/git-analytics.sock")
+    app = GitAnalyticsApp(long_endpoint, FakeProvider())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot)
+
+        assert app.query_one("#footer-endpoint").region.width <= 60

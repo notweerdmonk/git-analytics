@@ -34,6 +34,18 @@ def make_analyzers() -> List[CommitAnalyzer]:
     ]
 
 
+def _repo_name(repo: Repo) -> str:
+    """Display name for the title bar.
+
+    Prefer the working-tree directory; for bare repos fall back to the git
+    dir name with any trailing ``.git`` stripped. A path pointing at a
+    ``.git`` directory still resolves via ``working_tree_dir``.
+    """
+    if repo.working_tree_dir:
+        return Path(repo.working_tree_dir).resolve().name
+    return Path(repo.git_dir).resolve().name.removesuffix(".git")
+
+
 def build_engine(repo_path: str = ".", include_file_stats: bool = False) -> CommitAnalyticsEngine:
     """Build the engine for ``repo_path``.
 
@@ -44,7 +56,7 @@ def build_engine(repo_path: str = ".", include_file_stats: bool = False) -> Comm
     repo = Repo(repo_path)
     additional_data: Dict[str, Any] = {
         "name_branch": repo.active_branch.name,
-        "name_repo": Path(repo_path).resolve().name,
+        "name_repo": _repo_name(repo),
     }
 
     if include_file_stats:

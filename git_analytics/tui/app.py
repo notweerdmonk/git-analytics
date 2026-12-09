@@ -5,8 +5,9 @@ payload of the selected date range and hands that payload to the active view.
 """
 
 from datetime import date
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
+from rich.markup import escape
 from textual import events, work
 from textual.actions import SkipAction
 from textual.app import App, ComposeResult
@@ -109,7 +110,7 @@ class HelpScreen(ModalScreen[None]):
     def compose(self) -> ComposeResult:
         with Vertical(id="help"):
             yield Static(HELP_TEXT, id="help-text")
-            yield Static(f"Endpoint: {self.endpoint.display()}    esc to close", id="help-footer")
+            yield Static(f"Endpoint: {escape(self.endpoint.display())}    esc to close", id="help-footer")
 
     async def action_dismiss(self, result: None = None) -> None:
         self.dismiss()
@@ -312,7 +313,10 @@ class GitAnalyticsApp(App[None]):
         sidebar.focus()
 
     def _range_expanded(self) -> bool:
-        matches = self.query("#range")
+        try:
+            matches = self.query("#range")
+        except Exception:  # noqa: BLE001 - no screen stack yet / after teardown
+            return False
         return bool(matches) and matches.first(Select).expanded
 
     def check_action(self, action: str, parameters: Tuple[Any, ...]) -> Optional[bool]:
@@ -330,9 +334,21 @@ class GitAnalyticsApp(App[None]):
         """Cycle focus between panes (sidebar/content), skipping hidden ones.
 
         The range chooser in the header is deliberately not a pane: Tab
-        still reaches it through the normal focus chain.
+        still reaches it through the normal focus chain. From outside both
+        panes, forward goes to the first pane and backward to the last.
         """
-        panes = [self.query_one("#sidebar", ListView), self.query_one("#content", Vertical)]
+        if self.size.width < MIN_WIDTH or self.size.height < MIN_HEIGHT:
+            return
+        try:
+            sidebar = self.query_one("#sidebar", ListView)
+            content = self.query_one("#content", Vertical)
+            views = self.query_one("#views", ContentSwitcher)
+        except Exception:  # noqa: BLE001 - invoked before mount
+            return
+
+        panes: List[Any] = [sidebar]
+        if views.display not in (False, "none"):
+            panes.append(content)
         visible = [pane for pane in panes if pane.display not in (False, "none")]
         if not visible:
             return
@@ -344,9 +360,13 @@ class GitAnalyticsApp(App[None]):
                 current = index
                 break
 
-        target = visible[(current + direction) % len(visible)]
-        if target is panes[0]:
-            target.focus()
+        if current == -1:
+            target = visible[0] if direction >= 0 else visible[-1]
+        else:
+            target = visible[(current + direction) % len(visible)]
+
+        if target is sidebar:
+            sidebar.focus()
             return
 
         view = self.query_one(f"#view-{self.active_view}", BaseView)
@@ -354,7 +374,8 @@ class GitAnalyticsApp(App[None]):
             if widget.can_focus and widget.region.width > 0:
                 widget.focus()
                 return
-        view.focus()
+        if view.region.width > 0:
+            view.focus()
 
     def action_reload(self) -> None:
         self.payloads.clear()
@@ -410,11 +431,11 @@ class GitAnalyticsApp(App[None]):
             self._show_payload(payload)
 
     def _footer_endpoint_text(self) -> str:
-        return f"{self.endpoint.kind.upper()} {self.endpoint.display()}"
+        return escape(f"{self.endpoint.kind.upper()} {self.endpoint.display()}")
 
     def _show_payload(self, payload: Dict[str, Any]) -> None:
         name = repo_name(payload)
-        self.query_one("#logo", Static).update(f"Git Analytics · {name}" if name else "Git Analytics")
+        self.query_one("#logo", Static).update(f"Git Analytics · {escape(name)}" if name else "Git Analytics")
         self.query_one("#loading").display = False
         self.query_one("#error").display = False
         self.query_one("#views").display = True

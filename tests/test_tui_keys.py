@@ -214,7 +214,7 @@ async def test_hjkl_navigate_the_contributions_table():
 
 @pytest.mark.asyncio
 async def test_open_range_menu_gates_app_actions():
-    """With the dropdown open, app keys must not leak behind the menu."""
+    """With the dropdown open, every gated app key must be inert."""
     app = GitAnalyticsApp(ENDPOINT, FakeProvider())
 
     async with app.run_test(size=(160, 48)) as pilot:
@@ -226,25 +226,16 @@ async def test_open_range_menu_gates_app_actions():
         await pilot.pause()
 
         select = app.query_one("#range", Select)
+        sidebar = app.query_one("#sidebar", ListView)
         assert select.expanded is True
 
-        await pilot.press("a")
-        await pilot.pause()
-        assert app.active_view == "overview"
-        assert select.expanded is True
-
-        await pilot.press("?")
-        await pilot.pause()
-        assert len(app.screen_stack) == 1
-        assert select.expanded is True
-
-        await pilot.press("r")
-        await pilot.pause()
-        assert select.expanded is True
-
-        await pilot.press("q")
-        await pilot.pause()
-        assert select.expanded is True
+        for key in ("a", "o", "c", "2", "R", "s", "S", "?", "ctrl+t", "ctrl+c", "q", "r"):
+            await pilot.press(key)
+            await pilot.pause()
+            assert select.expanded is True, key
+            assert app.active_view == "overview", key
+            assert len(app.screen_stack) == 1, key
+            assert sidebar.display not in (False, "none"), key
 
         await pilot.press("escape")
         await pilot.pause()

@@ -109,3 +109,26 @@ async def test_range_dropdown_click_changes_preset():
 
         assert app.current_preset.key == "months:3"
         assert len(provider.calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_sidebar_click_while_menu_open_dismisses_and_switches():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("r")
+        await pilot.pause()
+        await pilot.pause()
+
+        select = app.query_one("#range", Select)
+        assert select.expanded is True
+
+        await pilot.click("#nav-authors")
+        await pilot.pause()
+        await pilot.pause()
+
+        assert app.active_view == "authors"
+        assert select.expanded is False

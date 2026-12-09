@@ -96,6 +96,7 @@ Footer {
 
 #footer-endpoint {
     width: auto;
+    max-width: 50%;
     padding: 0 1;
     color: #adb5bd;
 }

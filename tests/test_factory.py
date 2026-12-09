@@ -3,7 +3,7 @@ from datetime import date
 from git import Actor, Repo
 
 from git_analytics.engine import CommitAnalyticsEngine
-from git_analytics.factory import build_engine, make_analyzers, make_json_payload
+from git_analytics.factory import _repo_name, build_engine, make_analyzers, make_json_payload
 from tests.fakes import FAKE_COMMITS, FakeAnalyzer, FakeCommitSource
 
 AUTHOR = Actor("Test", "test@example.com")
@@ -65,3 +65,15 @@ def test_make_json_payload_returns_plain_dicts():
     assert isinstance(payload["fake_analyzer"], dict)
     assert len(payload["fake_analyzer"]["list_sha"]) == 9
     assert payload["post_data"]["bus_factor"] == 1
+
+
+def test_repo_name_for_bare_and_dotgit_paths(tmp_path):
+    bare = tmp_path / "bare.git"
+    Repo.init(bare, bare=True)
+    assert _repo_name(Repo(str(bare))) == "bare"
+
+    worktree = tmp_path / "proj"
+    worktree.mkdir()
+    repo = make_repo(worktree)
+    assert _repo_name(repo) == "proj"
+    assert _repo_name(Repo(str(worktree / ".git"))) == "proj"
