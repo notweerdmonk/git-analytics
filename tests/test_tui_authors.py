@@ -108,3 +108,34 @@ async def test_authors_view_handles_a_missing_payload():
         assert view.query_one("#contributions-table", DataTable).row_count == 0
         assert list(view.query(Collapsible)) == []
         assert str(view.query_one("#ins-del-chart", BarChart).render()).strip()
+
+
+@pytest.mark.asyncio
+async def test_authors_view_survives_reload_without_duplicate_ids():
+    """Regression: a second render must not collide with the pruned accordion.
+
+    `_fill_accordion` previously removed and re-mounted `author-N` widgets
+    without awaiting the prune, raising `DuplicateIds` on reload.
+    """
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("2")
+        await pilot.pause()
+        await pilot.pause()
+
+        view = app.query_one("#view-authors", AuthorsView)
+        assert len(list(view.query(Collapsible))) == 2
+
+        await pilot.press("R")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        await pilot.pause()
+
+        collapsibles = list(view.query(Collapsible))
+        assert len(collapsibles) == 2
+        assert {item.title for item in collapsibles} == {"Ann", "Bob"}
+        assert view.query_one("#contributions-table", DataTable).row_count == 2

@@ -2,6 +2,7 @@
 
 from typing import Any, Dict, List
 
+from textual import work
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Collapsible, DataTable, Static
@@ -106,10 +107,13 @@ class AuthorsView(BaseView):
         self.query_one("#totals-donut", BrailleDonut).render_values(commits, palette, inner_ratio=0)
         self.query_one("#totals-legend", Static).update(legend_markup(names, commits, colors))
 
-    def _fill_accordion(self, payload: Dict[str, Any], names: List[str], colors: Dict[str, str]) -> None:
+    @work(exclusive=True, group="authors-accordion")
+    async def _fill_accordion(self, payload: Dict[str, Any], names: List[str], colors: Dict[str, str]) -> None:
         container = self.query_one("#authors-accordion", Vertical)
-        container.remove_children()
-        container.mount_all(
+        # Await the prune: mounting before it completes reuses the author-N
+        # ids that are still registered and raises DuplicateIds.
+        await container.remove_children()
+        await container.mount_all(
             [self._author_collapsible(payload, index, name, colors) for index, name in enumerate(names)]
         )
         self.call_after_refresh(self._refresh_author_donuts, payload, names)
