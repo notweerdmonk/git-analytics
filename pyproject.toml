@@ -11,17 +11,17 @@ keywords = ["git", "git-statistics", "git-status", "code-metrics", "lines-of-cod
 packages = [{include = "git_analytics"}]
 
 [tool.poetry.dependencies]
-python = ">=3.10,<4.0"
+python = ">=3.9,<4.0"
 GitPython = "~=3.1.0"
 falcon = "~=3.1.0"
 textual = "^8.2"
 textual-plotext = "^1.0"
 
 [tool.poetry.group.dev.dependencies]
-pytest = "^9.2"
-pytest-asyncio = "^1.5"
+pytest = ">=8.3,<10"
+pytest-asyncio = ">=0.25,<2.0"
 pytest-cov = "^4.1"
-mypy = "^2.4"
+mypy = ">=1.18,<3"
 ruff = "^0.12"
 freezegun = "^1.5"
 
