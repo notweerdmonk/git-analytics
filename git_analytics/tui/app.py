@@ -63,16 +63,18 @@ VIEWS: Tuple[Tuple[str, str], ...] = (
 _FOOTER_KEY_STYLE = Style(color="#ffa62b", bold=True)
 _FOOTER_DESC_STYLE = Style(color="#adb5bd")
 
-# Non-view legend items: (key display, label). "^P" is textual's default
-# command-palette binding; the hint stays (hand-rendered now that the stock
-# Footer, which used to supply it, is gone — the binding itself is unchanged).
+# Non-view legend items: (key display, label). "^p" is textual's default
+# command-palette binding (the stock Footer rendered it as "^P"; the legend
+# shows it lowercase, as typed). The hint stays (hand-rendered now that the
+# stock Footer, which used to supply it, is gone — the binding itself is
+# unchanged). Quit precedes the palette hint (Q23).
 _FOOTER_EXTRA_ITEMS: Tuple[Tuple[str, str], ...] = (
     ("r", "Range"),
     ("R", "Reload"),
     ("?", "Help"),
     ("s", "Sidebar"),
-    ("^P", "Palette"),
     ("q", "Quit"),
+    ("^p", "Palette"),
 )
 
 # Legend-only label abbreviations: "Lines of code" would push the legend
@@ -102,22 +104,38 @@ def _view_mnemonics() -> Dict[str, Tuple[str, str]]:
 
 
 def _footer_legend_text() -> Text:
-    """One-line footer legend: ``{digit}/{letter}`` view mnemonics + app keys.
+    """One-line footer legend: digit + mnemonic letter highlighted in the word.
 
-    Digits stay as the primary shortcut display; letters are the uppercase
-    mnemonic bindings, shown in the same bold key style as the digits.
+    Each view item shows its digit key token followed by the view label
+    with the binding's letter (located case-insensitively in the label)
+    rendered uppercased in the bold key style — ``1 **O**verview``, and
+    for the Stats view ``5 s**T**ats`` (its ``T`` is the second letter,
+    shown uppercase as bound rather than the word's own lowercase). If a
+    future view's letter does not occur in its label, fall back to the
+    explicit ``{digit}/{letter}`` token so the shortcut stays
+    discoverable. Non-view items keep straight key-token styling.
     """
     mnemonics = _view_mnemonics()
-    items = []
-    for key, label in VIEWS:
-        digit, letter = mnemonics.get(key, ("", ""))
-        token = f"{digit}/{letter}" if letter else digit
-        items.append((token, _FOOTER_LABEL_OVERRIDES.get(key, label)))
-    items += list(_FOOTER_EXTRA_ITEMS)
     legend = Text()
-    for position, (keys, label) in enumerate(items):
+    for position, (key, label) in enumerate(VIEWS):
         if position:
             legend.append("  ")
+        digit, letter = mnemonics.get(key, ("", ""))
+        label = _FOOTER_LABEL_OVERRIDES.get(key, label)
+        index = label.lower().find(letter.lower()) if letter else -1
+        if letter and index >= 0:
+            legend.append(digit, style=_FOOTER_KEY_STYLE)
+            legend.append(" ")
+            legend.append(label[:index], style=_FOOTER_DESC_STYLE)
+            # Uppercase as bound: Stats renders s**T**ats, not s**t**ats.
+            legend.append(label[index].upper(), style=_FOOTER_KEY_STYLE)
+            legend.append(label[index + 1 :], style=_FOOTER_DESC_STYLE)
+        else:
+            token = f"{digit}/{letter}" if letter else digit
+            legend.append(token, style=_FOOTER_KEY_STYLE)
+            legend.append(f" {label}", style=_FOOTER_DESC_STYLE)
+    for keys, label in _FOOTER_EXTRA_ITEMS:
+        legend.append("  ")
         legend.append(keys, style=_FOOTER_KEY_STYLE)
         legend.append(f" {label}", style=_FOOTER_DESC_STYLE)
     return legend

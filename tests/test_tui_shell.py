@@ -387,30 +387,35 @@ async def test_footer_legend_shows_digits_letters_and_keys():
         rendered = legend.render()
         plain = str(rendered)
         for token in (
-            "1/O Overview",
-            "2/A Authors",
-            "3/L LOC",
-            "4/C Commits",
+            "1 Overview",
+            "2 Authors",
+            "3 LOC",
+            "4 Commits",
             "r Range",
             "R Reload",
             "? Help",
             "s Sidebar",
-            "^P Palette",
             "q Quit",
+            "^p Palette",
         ):
             assert token in plain
+        # Quit precedes the palette hint; palette is lowercase "^p".
+        assert plain.index("q Quit") < plain.index("^p Palette")
+        assert "^P" not in plain
         # No truncation splice (the stock Footer's overflow separator).
         assert "▏" not in plain
 
         # Static.render() returns a textual Content visual: plain text via
-        # str(), styled ranges via its spans (rich Style or str).
+        # str(), styled ranges via its spans (rich Style or str). The
+        # key-styled substrings, in order, are each view's digit + the
+        # mnemonic letter highlighted inside its word, then the app keys.
         spans = getattr(rendered, "spans", None) or rendered._spans  # noqa: SLF001
-        styled = {(plain[span.start : span.end]): str(span.style) for span in spans}
-        for token in ("1/O", "2/A", "3/L", "4/C"):
-            assert token in styled
-            assert "bold" in styled[token]
-            # Rich renders the pinned hex as rgb(255,166,43) in str(Style).
-            assert "#ffa62b" in styled[token] or "255,166,43" in styled[token]
+        key_styled = [
+            plain[span.start : span.end]
+            for span in spans
+            if "bold" in str(span.style) and ("#ffa62b" in str(span.style) or "255,166,43" in str(span.style))
+        ]
+        assert key_styled == ["1", "O", "2", "A", "3", "L", "4", "C", "r", "R", "?", "s", "q", "^p"]
 
 
 @pytest.mark.asyncio
@@ -424,12 +429,41 @@ async def test_footer_legend_is_complete_at_minimum_size():
         plain = str(legend.render())
         # Nothing dropped at the minimum size, even though the endpoint
         # label is squeezed to the remaining columns.
-        assert "^P Palette" in plain
+        assert "^p Palette" in plain
         assert "q Quit" in plain
+        assert plain.index("q Quit") < plain.index("^p Palette")
         assert legend.region.width >= len(plain)
 
         endpoint = app.query_one("#footer-endpoint")
         assert endpoint.region.x + endpoint.region.width == 120
+
+
+def test_footer_legend_highlights_letter_inside_word(monkeypatch):
+    # The Stats case: binding letter past index 0, rendered uppercased
+    # inside the word ("5" + "s" + bold "T" + "ats"). No live view on this
+    # branch exercises index>0, so pin the path directly.
+    monkeypatch.setattr(app_module, "VIEWS", (("stats", "Stats"),))
+    monkeypatch.setattr(app_module, "_view_mnemonics", lambda: {"stats": ("5", "T")})
+
+    text = app_module._footer_legend_text()
+
+    assert text.plain.startswith("5 STats")
+    key_styled = [
+        text.plain[span.start : span.end]
+        for span in text.spans
+        if "bold" in str(span.style) and ("#ffa62b" in str(span.style) or "255,166,43" in str(span.style))
+    ]
+    assert "T" in key_styled
+    assert "S" not in key_styled
+
+
+def test_footer_legend_falls_back_when_letter_absent_from_label(monkeypatch):
+    monkeypatch.setattr(app_module, "VIEWS", (("weird", "Overview"),))
+    monkeypatch.setattr(app_module, "_view_mnemonics", lambda: {"weird": ("9", "Z")})
+
+    text = app_module._footer_legend_text()
+
+    assert text.plain.startswith("9/Z Overview")
 
 
 @pytest.mark.asyncio
