@@ -213,10 +213,15 @@ def run_local(args: argparse.Namespace) -> int:
         print(f"Error: {repo_path} is not a git repository.", file=sys.stderr)
         return 1
 
-    # Not started yet: in fork mode the child must not inherit a live
-    # worker thread (it only ever hosts the TUI).
+    # Not started yet: in fork mode the child must not inherit live
+    # threads (it only ever hosts the TUI). Both the analysis worker and
+    # the extension-stats walk start in the parent after the fork.
     worker = AnalysisWorker()
-    engine = QueuedEngine(raw_engine, worker)
+    holder = ExtensionStatsHolder()
+    engine = QueuedEngine(raw_engine, worker, holder)
+    stats_thread = threading.Thread(
+        target=_compute_extension_stats, args=(holder, repo_path), name="extension-stats", daemon=True
+    )
     try:
         server = create_uds_server(create_json_app(engine), uds_path)
     except RuntimeError as exc:
@@ -234,9 +239,11 @@ def run_local(args: argparse.Namespace) -> int:
             if pid == 0:
                 _run_child_tui(server, endpoint)
             worker.start()
+            stats_thread.start()
             return _wait_for_child(server, pid)
 
         worker.start()
+        stats_thread.start()
         with running_servers([server]):
             return _spawn_tui(endpoint)
     finally:

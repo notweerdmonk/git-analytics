@@ -185,3 +185,28 @@ def weekday_series(payload: Dict[str, Any]) -> Tuple[List[str], List[str], List[
 def day_of_month_series(payload: Dict[str, Any]) -> Tuple[List[str], List[str], List[List[int]]]:
     section = (payload.get("historical_statistics") or {}).get("day_of_month") or {}
     return _history_series(section, [str(day) for day in range(1, 32)], numeric_keys=True)
+
+
+def working_tree_extensions(payload: Dict[str, Any]) -> List[Tuple[str, int, int]]:
+    """Working-tree extension rows: ``(extension, file_count, total_lines)``.
+
+    From ``additional_data.extension_stats`` (``FileAnalyticsEngine``);
+    values arrive as ``[file_count, total_lines]`` pairs over JSON
+    (tuples when built in-process). Sorted by total lines descending;
+    zero rows and malformed entries are skipped. A missing key means
+    the background computation is pending, failed, or the server
+    predates the feature — all three render identically by design.
+    Note the semantics differ from ``extension_totals`` (history churn):
+    these are current working-tree contents, not insertions/deletions.
+    """
+    raw = (payload.get("additional_data") or {}).get("extension_stats") or {}
+    rows: List[Tuple[str, int, int]] = []
+    for extension, value in raw.items():
+        try:
+            files, lines = int(value[0]), int(value[1])
+        except (TypeError, ValueError, IndexError, KeyError):
+            continue
+        if files or lines:
+            rows.append((str(extension), files, lines))
+    rows.sort(key=lambda row: row[2], reverse=True)
+    return rows

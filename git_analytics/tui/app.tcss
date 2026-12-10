@@ -331,3 +331,29 @@ Card {
 #hour-body, #weekday-body, #day-body {
     height: 1fr;
 }
+
+
+#stats-card {
+    height: 22;
+}
+
+#stats-body {
+    height: 1fr;
+}
+
+#stats-chart {
+    height: 1fr;
+}
+
+#stats-summary {
+    height: 1;
+    padding: 0 1;
+    color: #adb5bd;
+}
+
+#stats-empty {
+    height: 1fr;
+    padding: 0 1;
+    color: #adb5bd;
+    content-align: center middle;
+}

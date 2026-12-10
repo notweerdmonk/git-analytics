@@ -37,7 +37,7 @@ terminal UI with `--connect http://127.0.0.1:8000` (TCP works everywhere).
 
 | Key | Action |
 |---|---|
-| `1`-`4`, `O` `A` `L` `C` | Overview / Authors / Lines of code / Commits |
+| `1`-`5`, `O` `A` `L` `C` `T` | Overview / Authors / Lines of code / Commits / Stats |
 | `j` `k`, arrows | move in the sidebar, menus, dropdowns, and tables (like the arrow keys) |
 | `Ctrl+D` / `Ctrl+U` | page down / up in the focused widget |
 | `Shift+J` / `Shift+K`, `PgDn` / `PgUp` | scroll the current pane |
@@ -75,6 +75,8 @@ Terminal UI (240x67, "All the time" range), mirroring the web dashboard's
 ![TUI lines of code](docs/tui-loc.svg)
 
 ![TUI commits](docs/tui-commits.svg)
+
+![TUI stats](docs/tui-stats.svg)
 
 ## Development
 

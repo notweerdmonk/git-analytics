@@ -39,7 +39,7 @@ from git_analytics.ranges import (
 )
 from git_analytics.tui.data import repo_name
 from git_analytics.tui.providers import StatsProvider
-from git_analytics.tui.views import AuthorsView, BaseView, CommitsView, LocView, OverviewView
+from git_analytics.tui.views import AuthorsView, BaseView, CommitsView, LocView, OverviewView, StatsView
 from git_analytics.tui.widgets import ErrorPane, LoadingPane, TooSmall
 
 MIN_WIDTH = 120
@@ -51,6 +51,7 @@ VIEWS: Tuple[Tuple[str, str], ...] = (
     ("authors", "Authors"),
     ("loc", "Lines of code"),
     ("commits", "Commits"),
+    ("stats", "Stats"),
 )
 
 # Custom footer legend (Q22) replaces textual's stock Footer widget, which
@@ -168,6 +169,7 @@ Views
   2 / A  Authors
   3 / L  Lines of code
   4 / C  Commits
+  5 / T  Stats
 
 Navigation
   j k, arrows      move in the sidebar, menus, tables, and dropdowns
@@ -256,6 +258,8 @@ class GitAnalyticsApp(App[None]):
         Binding("L", "show_view('loc')", "Lines of code", show=False),
         Binding("4", "show_view('commits')", "Commits"),
         Binding("C", "show_view('commits')", "Commits", show=False),
+        Binding("5", "show_view('stats')", "Stats"),
+        Binding("T", "show_view('stats')", "Stats", show=False),
         Binding("r", "focus_range", "Range"),
         Binding("R", "reload", "Reload"),
         Binding("?", "help", "Help"),
@@ -313,6 +317,7 @@ class GitAnalyticsApp(App[None]):
                     AuthorsView(id="view-authors"),
                     LocView(id="view-loc"),
                     CommitsView(id="view-commits"),
+                    StatsView(id="view-stats"),
                     initial="view-overview",
                     id="views",
                 )
