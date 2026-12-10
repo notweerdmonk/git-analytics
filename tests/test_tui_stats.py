@@ -55,6 +55,7 @@ def test_working_tree_extensions_parses_pairs_sorted_by_lines():
                 "py": [3, 120],
                 "md": [1, 30],
                 "zero": [0, 0],
+                "inf": [float("inf"), 1],
                 "bad": "nope",
                 "short": [1],
             }
@@ -111,7 +112,9 @@ async def test_stats_view_shows_placeholder_while_stats_absent():
         assert view.query_one("#stats-chart", BarChart).display is False
         empty = view.query_one("#stats-empty", Static)
         assert empty.display is True
-        assert "available yet" in str(empty.render())
+        rendered = str(empty.render())
+        assert "available yet" in rendered
+        assert "press R" in rendered
 
 
 @pytest.mark.asyncio

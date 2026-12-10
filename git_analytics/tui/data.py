@@ -211,7 +211,7 @@ def working_tree_extensions(payload: Dict[str, Any]) -> List[Tuple[str, int, int
             continue
         try:
             files, lines = int(value[0]), int(value[1])
-        except (TypeError, ValueError, IndexError, KeyError):
+        except (TypeError, ValueError, IndexError, KeyError, OverflowError):
             continue
         if files < 0 or lines < 0:
             continue

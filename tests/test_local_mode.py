@@ -1,3 +1,4 @@
+import json
 import threading
 import time
 from typing import Any, cast
@@ -99,7 +100,7 @@ def test_local_schedules_extension_stats_quietly(monkeypatch, tmp_path):
             payload = provider.fetch(None, None)
             if "extension_stats" in payload.get("additional_data", {}):
                 (tmp_path / "payload.json").write_text(
-                    __import__("json").dumps(payload["additional_data"]["extension_stats"]),
+                    json.dumps(payload["additional_data"]["extension_stats"]),
                     encoding="utf-8",
                 )
                 return
@@ -110,6 +111,6 @@ def test_local_schedules_extension_stats_quietly(monkeypatch, tmp_path):
     assert main.run_local(local_args(tmp_path)) == 0
     assert seen["thread"] == "extension-stats"
     assert seen["quiet"] is True
-    import json
-
-    assert json.loads((tmp_path / "payload.json").read_text(encoding="utf-8")) == {".py": [2, 40]}
+    payload_file = tmp_path / "payload.json"
+    assert payload_file.exists(), "child TUI never saw extension_stats in the payload"
+    assert json.loads(payload_file.read_text(encoding="utf-8")) == {".py": [2, 40]}

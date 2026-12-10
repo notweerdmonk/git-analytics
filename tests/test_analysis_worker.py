@@ -452,3 +452,22 @@ def test_statistics_returns_503_when_the_queue_is_full():
     finally:
         gate.set()
         w.stop()
+
+
+def test_compute_extension_stats_quiet_suppresses_the_warning(monkeypatch, capsys):
+    from git_analytics import main as main_module
+
+    class Boom:
+        def __init__(self, path):
+            pass
+
+        def run(self):
+            raise OSError("nope")
+
+    monkeypatch.setattr(main_module, "FileAnalyticsEngine", Boom)
+    holder = ExtensionStatsHolder()
+
+    main_module._compute_extension_stats(holder, "/anywhere", quiet=True)
+
+    assert holder.get() is None
+    assert capsys.readouterr().err == ""
