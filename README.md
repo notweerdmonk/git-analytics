@@ -29,6 +29,10 @@ JSON API on a Unix socket). `--connect [endpoint]` opens the terminal UI
 against an already running server; the endpoint may be `http://host:port`, a
 Unix socket path, or a bare `host:port` (for example `127.0.0.1:8000`).
 
+The default local mode is supported on macOS and Linux, which provide the
+Unix-domain socket it uses. On Windows, run `--server` and attach the
+terminal UI with `--connect http://127.0.0.1:8000` (TCP works everywhere).
+
 ### Terminal UI keys
 
 | Key | Action |
@@ -50,7 +54,18 @@ notice instead of the dashboard.
 
 ## Screenshots
 
-![screenshot 1](https://git-analytics.com/static/main_0_1_13.png)
+Terminal UI (240x67, "All the time" range), mirroring the web dashboard's
+[web UI screenshots](https://git-analytics.com/screenshots):
+
+![TUI overview](docs/tui-overview.svg)
+
+![TUI authors](docs/tui-authors.svg)
+
+![TUI author details](docs/tui-author-details.svg)
+
+![TUI lines of code](docs/tui-loc.svg)
+
+![TUI commits](docs/tui-commits.svg)
 
 ## Development
 
