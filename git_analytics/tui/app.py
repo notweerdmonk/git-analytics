@@ -306,7 +306,7 @@ class GitAnalyticsApp(App[None]):
         # Direct calls (not run_action): every current target's actions are
         # synchronous. If a future target had an async action, switch to
         # run_action and await it here.
-        for action in NAV_ACTIONS[key]:
+        for action in NAV_ACTIONS.get(key, ()):
             method = getattr(target, f"action_{action}", None)
             if method is None:
                 continue
@@ -361,10 +361,12 @@ class GitAnalyticsApp(App[None]):
     def action_cycle_pane(self, direction: int = 1) -> None:
         """Cycle focus between panes (sidebar/content), skipping hidden ones.
 
-        The range chooser in the header is deliberately not a pane: Tab
-        still reaches it through the normal focus chain. From outside both
-        panes, forward goes to the first pane and backward to the last.
+        The range chooser in the header is deliberately not a pane; it is
+        reachable with `r`. From outside both panes, forward goes to the
+        first pane and backward to the last.
         """
+        if isinstance(self.screen, HelpScreen):
+            raise SkipAction
         if self.size.width < MIN_WIDTH or self.size.height < MIN_HEIGHT:
             return
         try:
@@ -424,11 +426,12 @@ class GitAnalyticsApp(App[None]):
         return bool(matches) and focused is matches.first(Select)
 
     def action_focus_in_pane(self, direction: int = 1) -> None:
-        """Tab within the current pane; fall through to global tab outside.
+        """Cycle focusable items within the current pane.
 
-        Panes are the sidebar and the content area (the same pair ctrl+t
+        Panes are the sidebar and the content area (the same pair Tab
         cycles). Focus in the header (range chooser) is in no pane, so the
-        action raises SkipAction and Textual's default chain applies.
+        action raises SkipAction and the key falls through (e.g. the `l`
+        mnemonic, or space opening the closed Select).
         """
         focused = self.focused
         if focused is None or isinstance(self.screen, HelpScreen):
@@ -447,9 +450,11 @@ class GitAnalyticsApp(App[None]):
             items.append(pane)
         items.extend(w for w in pane.query("*") if w.can_focus and w.region.width > 0)
 
-        if focused not in items or len(items) < 1:
-            raise SkipAction
-        items[(items.index(focused) + direction) % len(items)].focus()
+        if focused in items:
+            items[(items.index(focused) + direction) % len(items)].focus()
+        # Otherwise the focused widget has no laid-out region yet (stale
+        # layout right after a switch): swallow the key rather than letting
+        # it fall through to the `l` mnemonic from inside a pane.
 
     def action_reload(self) -> None:
         self.payloads.clear()

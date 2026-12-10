@@ -311,18 +311,26 @@ async def test_space_and_hl_cycle_elements_within_the_content_pane():
 
         assert table in focused_seen
 
-        await pilot.press("l")
+        # Exact equivalences from the same start widget (the table):
+        # space == l (next), ctrl+space == h (previous), h undoes l.
+        table.focus()
         await pilot.pause()
-        assert _in_content(app)
-        after_l = app.focused
-
-        await pilot.press("h")
+        await pilot.press("space")
         await pilot.pause()
-        assert app.focused is not after_l or app.focused is table
+        after_space = app.focused
+        assert after_space is not table
 
         await pilot.press("ctrl+space")
         await pilot.pause()
-        assert _in_content(app)
+        assert app.focused is table
+
+        await pilot.press("l")
+        await pilot.pause()
+        assert app.focused is after_space
+
+        await pilot.press("h")
+        await pilot.pause()
+        assert app.focused is table
 
 
 @pytest.mark.asyncio

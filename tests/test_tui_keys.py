@@ -237,6 +237,7 @@ async def test_open_range_menu_gates_app_actions():
         sidebar = app.query_one("#sidebar", ListView)
         assert select.expanded is True
 
+        highlighted = app.query(OptionList).first().highlighted
         for key in ("a", "o", "c", "2", "R", "s", "S", "?", "space", "ctrl+space", "h", "l", "ctrl+c", "q", "r"):
             await pilot.press(key)
             await pilot.pause()
@@ -244,6 +245,7 @@ async def test_open_range_menu_gates_app_actions():
             assert app.active_view == "overview", key
             assert len(app.screen_stack) == 1, key
             assert sidebar.display not in (False, "none"), key
+            assert app.query(OptionList).first().highlighted == highlighted, key
 
         await pilot.press("escape")
         await pilot.pause()
@@ -258,21 +260,43 @@ async def test_nav_keys_are_inert_in_the_help_screen():
         await app.workers.wait_for_complete()
         await pilot.pause()
 
+        sidebar = app.query_one("#sidebar", ListView)
+        sidebar.focus()
+        await pilot.pause()
+
         await pilot.press("?")
         await pilot.pause()
         assert len(app.screen_stack) == 2
 
-        await pilot.press("j")
-        await pilot.press("ctrl+d")
-        await pilot.press("l")
-        await pilot.pause()
-
-        assert len(app.screen_stack) == 2
-        assert app.active_view == "overview"
+        for key in ("j", "k", "ctrl+d", "ctrl+u", "l", "h", "space", "ctrl+space", "tab", "shift+tab"):
+            await pilot.press(key)
+            await pilot.pause()
+            assert len(app.screen_stack) == 2, key
 
         await pilot.press("q")
         await pilot.pause()
         assert len(app.screen_stack) == 1
+        # Tab behind the modal must not have cycled the underlying panes.
+        assert app.focused is sidebar
+
+
+@pytest.mark.asyncio
+async def test_space_on_the_closed_select_opens_the_overlay():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        select = app.query_one("#range", Select)
+        select.focus()
+        await pilot.pause()
+        assert select.expanded is False
+
+        await pilot.press("space")
+        await pilot.pause()
+        await pilot.pause()
+        assert select.expanded is True
 
 
 @pytest.mark.asyncio

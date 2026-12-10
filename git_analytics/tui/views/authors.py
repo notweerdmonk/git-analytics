@@ -113,9 +113,9 @@ class AuthorsView(BaseView):
         container = self.query_one("#authors-accordion", Vertical)
         # Await the prune: mounting before it completes reuses the author-N
         # ids that are still registered and raises DuplicateIds. Shielded so
-        # cancelling this exclusive worker mid-prune cannot abort the
-        # deregistration cleanup (a second cancel there could otherwise
-        # leave a stale id for the next mount).
+        # cancelling this exclusive worker mid-prune cannot abort the prune
+        # gather's deregistration cleanup; a cancelled worker never reaches
+        # mount_all, and the superseding worker re-prunes before mounting.
         await asyncio.shield(container.remove_children())
         await container.mount_all(
             [self._author_collapsible(payload, index, name, colors) for index, name in enumerate(names)]

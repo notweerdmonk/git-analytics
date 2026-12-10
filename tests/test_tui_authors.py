@@ -196,3 +196,33 @@ async def test_churn_legend_lists_all_authors():
         legend = str(view.query_one("#churn-legend", Static).render())
         for index in range(6):
             assert f"Author{index}" in legend
+
+
+@pytest.mark.asyncio
+async def test_authors_view_survives_rapid_triple_reload():
+    """Stress the exclusive rebuild worker: three reloads back-to-back
+    cancel in-flight accordion rebuilds; the final state must be exact."""
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("2")
+        await pilot.pause()
+        await pilot.pause()
+
+        view = app.query_one("#view-authors", AuthorsView)
+        assert len(list(view.query(Collapsible))) == 2
+
+        for _ in range(3):
+            await pilot.press("R")
+            await pilot.pause()
+
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        await pilot.pause()
+
+        collapsibles = list(view.query(Collapsible))
+        assert len(collapsibles) == 2
+        assert {item.title for item in collapsibles} == {"Ann", "Bob"}
