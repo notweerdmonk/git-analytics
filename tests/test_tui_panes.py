@@ -690,9 +690,11 @@ async def test_shift_jk_and_page_keys_scroll_the_pane_not_the_cursor():
         await pilot.press("K")
         assert await until(lambda: view.scroll_y < after_page)
         after_k = view.scroll_y
+        assert tuple(table.cursor_coordinate) == (1, 0)
 
         await pilot.press("pageup")
         assert await until(lambda: view.scroll_y < after_k)
+        assert tuple(table.cursor_coordinate) == (1, 0)
 
 
 @pytest.mark.asyncio
@@ -714,3 +716,75 @@ async def test_sidebar_page_keys_are_noops_when_the_list_fits():
         await pilot.pause()
 
         assert sidebar.index == index_before
+
+
+@pytest.mark.asyncio
+async def test_pane_scroll_keys_work_from_the_view_root():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("2")
+        await pilot.pause()
+        await pilot.pause()
+
+        view = app.query_one("#view-authors", AuthorsView)
+        assert app.focused is view
+
+        await pilot.press("pagedown")
+        for _ in range(40):
+            await pilot.pause()
+            if view.scroll_y > 0:
+                break
+        assert view.scroll_y > 0
+
+
+@pytest.mark.asyncio
+async def test_pane_scroll_keys_are_inert_behind_the_help_modal():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("2")
+        await pilot.pause()
+        await pilot.pause()
+
+        view = app.query_one("#view-authors", AuthorsView)
+        y_before = view.scroll_y
+
+        await pilot.press("?")
+        await pilot.pause()
+        for key in ("J", "K", "pagedown", "pageup"):
+            await pilot.press(key)
+            await pilot.pause()
+            assert len(app.screen_stack) == 2
+            assert view.scroll_y == y_before
+
+
+@pytest.mark.asyncio
+async def test_pagedown_pages_the_open_dropdown_like_ctrl_d():
+    """Pinned fallthrough: with the menu open PgDn pages its highlight
+    (matching ctrl+d), it does not scroll the pane behind it."""
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("r")
+        await pilot.pause()
+        await pilot.pause()
+
+        from textual.widgets import OptionList
+
+        options = app.query(OptionList).first()
+        highlighted = options.highlighted
+
+        await pilot.press("pagedown")
+        await pilot.pause()
+        assert app.query_one("#range", Select).expanded is True
+        assert options.highlighted > highlighted

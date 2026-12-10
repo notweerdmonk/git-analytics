@@ -93,8 +93,9 @@ _MENU_GATED_ACTIONS = frozenset(
 # The first candidate that exists (and does not raise SkipAction) wins, so
 # cursor widgets use cursor_* and scrollables fall back to scroll_*.
 # Pane-scroll keys (shift+j/k, pgdn/pgup) act on the pane containing
-# focus: the sidebar pages its list (visible only when it overflows),
-# the content pane scrolls the active view.
+# focus: the sidebar pages its list (only visibly if it ever overflows;
+# with four items at supported sizes it never does — the branch is kept
+# for symmetry and stays a no-op), the content pane scrolls the view.
 PANE_SCROLL_ACTIONS: Dict[str, Dict[str, Tuple[str, ...]]] = {
     "J": {"sidebar": ("page_down",), "content": ("scroll_down",)},
     "K": {"sidebar": ("page_up",), "content": ("scroll_up",)},
@@ -396,7 +397,9 @@ class GitAnalyticsApp(App[None]):
         With type-to-search off, letter keys reach app bindings even with
         the menu expanded (`q` would quit, `A` switch views behind it).
         Navigation actions (`nav_*`) stay enabled; Tab falls through to
-        the Screen default, blur-dismissing the menu.
+        the Screen default, blur-dismissing the menu, and PgDn/PgUp fall
+        through to the overlay's own paging (like ctrl+d/ctrl+u) while
+        J/K are inert there.
         """
         if action in _MENU_GATED_ACTIONS and self._range_expanded():
             return False
