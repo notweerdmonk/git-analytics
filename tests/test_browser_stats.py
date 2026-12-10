@@ -15,5 +15,11 @@ def test_stats_panel_markup_and_renderer_wired():
     assert 'id="workingTreeEmpty"' in html
 
     assert "function renderWorkingTreeExtensions(stats)" in js
-    assert "renderWorkingTreeExtensions(stats)" in js
+    # The definition alone contains the substring; require the distinct
+    # call site in loadAndRender too (definition + call = 2 occurrences).
+    assert js.count("renderWorkingTreeExtensions(stats)") >= 2
     assert "extension_stats" in js
+    for element_id in ("workingTreeSummary", "workingTreeEmpty"):
+        assert f'getElementById("{element_id}")' in js
+    assert 'renderChart("chartWorkingTree"' in js
+    assert 'href="#stats"' in html

@@ -776,12 +776,15 @@ function renderWorkingTreeExtensions(stats) {
   if (raw && typeof raw === "object" && !Array.isArray(raw)) {
     for (const [ext, pair] of Object.entries(raw)) {
       if (!Array.isArray(pair) || pair.length < 2) continue;
-      const files = Number(pair[0]) || 0;
-      const lines = Number(pair[1]) || 0;
+      const filesRaw = Number(pair[0]);
+      const linesRaw = Number(pair[1]);
+      if (!Number.isFinite(filesRaw) || !Number.isFinite(linesRaw) || filesRaw < 0 || linesRaw < 0) continue;
+      const files = Math.trunc(filesRaw);
+      const lines = Math.trunc(linesRaw);
       if (files > 0 || lines > 0) rows.push({ ext, files, lines });
     }
   }
-  rows.sort((a, b) => b.lines - a.lines);
+  rows.sort((a, b) => b.lines - a.lines || a.ext.localeCompare(b.ext));
 
   if (!rows.length) {
     summaryEl.textContent = "";
@@ -796,7 +799,8 @@ function renderWorkingTreeExtensions(stats) {
   emptyEl.classList.add("d-none");
   const totalFiles = rows.reduce((sum, r) => sum + r.files, 0);
   const totalLines = rows.reduce((sum, r) => sum + r.lines, 0);
-  summaryEl.textContent = `${rows.length} extensions \u00b7 ${totalFiles.toLocaleString()} files \u00b7 ${totalLines.toLocaleString()} lines`;
+  const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
+  summaryEl.textContent = `${plural(rows.length, "extension")} \u00b7 ${plural(totalFiles, "file")} \u00b7 ${plural(totalLines, "line")}`;
 
   renderChart("chartWorkingTree", {
     type: "bar",
