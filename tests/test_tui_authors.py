@@ -292,4 +292,7 @@ async def test_accordion_bodies_build_lazily_on_expand_above_threshold():
 
         assert list(first.query(BarChart))
         donut = first.query_one("BrailleDonut", BrailleDonut)
-        assert any(0x2800 <= ord(char) <= 0x28FF for char in str(donut.render()))
+        rendered = str(donut.render())
+        assert any(0x2800 <= ord(char) <= 0x28FF for char in rendered)
+        # Sized by the real layout (not the 8-column pre-layout fallback).
+        assert max(len(line) for line in rendered.splitlines()) > 8

@@ -1,7 +1,7 @@
 """Authors view: churn bars, braille donuts, per-author accordion, table."""
 
 import asyncio
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional
 
 from textual import work
 from textual.app import ComposeResult
@@ -35,11 +35,6 @@ LAZY_ACCORDION_THRESHOLD = 25
 
 class AuthorsView(BaseView):
     VIEW_TITLE = "Authors"
-
-    def __init__(self, **kwargs: Any) -> None:
-        super().__init__(**kwargs)
-        # index -> (author name, color) for lazy-built accordion bodies.
-        self._lazy_authors: Dict[int, Tuple[str, str]] = {}
 
     def compose(self) -> ComposeResult:
         yield Static(self.VIEW_TITLE, classes="view-title")
@@ -122,9 +117,6 @@ class AuthorsView(BaseView):
     @work(exclusive=True, group="authors-accordion")
     async def _fill_accordion(self, payload: Dict[str, Any], names: List[str], colors: Dict[str, str]) -> None:
         lazy = len(names) > LAZY_ACCORDION_THRESHOLD
-        self._lazy_authors = (
-            {index: (name, colors[name]) for index, name in enumerate(names)} if lazy else {}
-        )
         container = self.query_one("#authors-accordion", Vertical)
         # Await the prune: mounting before it completes reuses the author-N
         # ids that are still registered and raises DuplicateIds. Shielded so
@@ -138,22 +130,28 @@ class AuthorsView(BaseView):
         if not lazy:
             self.call_after_refresh(self._refresh_author_donuts, payload, names)
 
-    def on_collapsible_expanded(self, event: Collapsible.Expanded) -> None:
-        """Build a lazy accordion body on first expand."""
+    async def on_collapsible_expanded(self, event: Collapsible.Expanded) -> None:
+        """Build a lazy accordion body on first expand.
+
+        The (name, color) stamp travels on the placeholder widget itself,
+        so an expand landing mid-rebuild can never pair the new author map
+        with a not-yet-pruned shell.
+        """
         if self.payload is None:
             return
         collapsible = event.collapsible
         if collapsible.id is None or not collapsible.id.startswith("author-"):
             return
         index = int(collapsible.id.rsplit("-", 1)[1])
-        entry = self._lazy_authors.get(index)
-        if entry is None:
+        placeholders = collapsible.query(f"#author-body-{index}")
+        if not placeholders:
             return
-        body = collapsible.query_one(f"#author-body-{index}", Vertical)
-        if body.children:
+        body = placeholders.first(Vertical)
+        stamp = getattr(body, "lazy_author", None)
+        if not isinstance(stamp, tuple) or body.children:
             return
-        name, color = entry
-        body.mount_all(self._author_body_widgets(self.payload, name, color))
+        name, color = stamp
+        await body.mount_all(self._author_body_widgets(self.payload, name, color))
         self.call_after_refresh(self._refresh_one_author_donut, index, name)
 
     def _author_body_widgets(self, payload: Dict[str, Any], name: str, color: str) -> List[Any]:
@@ -193,22 +191,26 @@ class AuthorsView(BaseView):
     ) -> Collapsible:
         if lazy:
             body: Vertical = Vertical(id=f"author-body-{index}", classes="author-body")
+            setattr(body, "lazy_author", (name, colors[name]))
         else:
             body = Vertical(*self._author_body_widgets(payload, name, colors[name]), classes="author-body")
         return Collapsible(body, title=name, id=f"author-{index}")
 
     def _refresh_author_donuts(self, payload: Dict[str, Any], names: List[str]) -> None:
         for index, name in enumerate(names):
-            self._refresh_one_author_donut(index, name)
+            self._refresh_one_author_donut(index, name, payload)
 
-    def _refresh_one_author_donut(self, index: int, name: str) -> None:
-        if self.payload is None:
+    def _refresh_one_author_donut(
+        self, index: int, name: str, payload: Optional[Dict[str, Any]] = None
+    ) -> None:
+        payload = self.payload if payload is None else payload
+        if payload is None:
             return
         try:
             donut = self.query_one(f"#author-{index} BrailleDonut", BrailleDonut)
         except Exception:  # noqa: BLE001 - the accordion may have been rebuilt
             return
-        types, counts = author_commit_types(self.payload, name)
+        types, counts = author_commit_types(payload, name)
         donut.render_values(counts, [COMMIT_TYPE_COLORS.get(t, "#dee2e6") for t in types], inner_ratio=0)
 
     def _fill_table(self, names: List[str], stats: Dict[str, Dict[str, int]]) -> None:
