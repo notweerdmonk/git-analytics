@@ -226,3 +226,70 @@ async def test_authors_view_survives_rapid_triple_reload():
         collapsibles = list(view.query(Collapsible))
         assert len(collapsibles) == 2
         assert {item.title for item in collapsibles} == {"Ann", "Bob"}
+
+
+def _many_authors_payload(count: int) -> Dict[str, Any]:
+    return {
+        "authors_statistics": {
+            "authors": {
+                f"Author{i:02d}": {"commits": i + 1, "insertions": 100 + i, "deletions": 10 + i}
+                for i in range(count)
+            }
+        },
+        "language_statistics": {
+            "files_extensions_by_author": {
+                f"Author{i:02d}": {"py": {"insertions": 50 + i, "deletions": 5}} for i in range(count)
+            }
+        },
+        "commit_type": {
+            "author_commit_type_counter": {f"Author{i:02d}": {"feature": 1} for i in range(count)}
+        },
+        "historical_statistics": {"hour_of_day": {"9": {"Author00": 1}}},
+    }
+
+
+@pytest.mark.asyncio
+async def test_accordion_bodies_are_eager_below_the_lazy_threshold():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("2")
+        await pilot.pause()
+        await pilot.pause()
+
+        view = app.query_one("#view-authors", AuthorsView)
+        first = view.query(Collapsible).first()
+        assert first.collapsed is True
+        # Built eagerly: charts exist before any expand.
+        assert list(first.query(BarChart))
+
+
+@pytest.mark.asyncio
+async def test_accordion_bodies_build_lazily_on_expand_above_threshold():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider(_many_authors_payload(26)))
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("2")
+        await pilot.pause()
+        await pilot.pause()
+
+        view = app.query_one("#view-authors", AuthorsView)
+        collapsibles = list(view.query(Collapsible))
+        assert len(collapsibles) == 26
+
+        first = collapsibles[0]
+        assert list(first.query(BarChart)) == []
+
+        first.collapsed = False
+        await pilot.pause()
+        await pilot.pause()
+
+        assert list(first.query(BarChart))
+        donut = first.query_one("BrailleDonut", BrailleDonut)
+        assert any(0x2800 <= ord(char) <= 0x28FF for char in str(donut.render()))
