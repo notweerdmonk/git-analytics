@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import Iterable, Iterator
+from typing import Dict, Iterable, Iterator
 
-from git_analytics.entities import AnalyticsCommit
+from git_analytics.entities import AnalyticsCommit, FileChangeStats
 from git_analytics.interfaces import CommitSource
 
 # commit header lines
@@ -40,10 +40,11 @@ class GitLogSource(CommitSource):
         ins_total = 0
         del_total = 0
         files_changed = 0
+        files: Dict[str, FileChangeStats] = {}
 
         def flush():
             nonlocal sha, author_name, dt, subject, in_headers, in_message
-            nonlocal ins_total, del_total, files_changed
+            nonlocal ins_total, del_total, files_changed, files
             if not sha:
                 return
             committed_dt = dt if dt is not None else datetime.fromtimestamp(0)
@@ -55,6 +56,7 @@ class GitLogSource(CommitSource):
                 lines_deletions=del_total,
                 files_changed=files_changed,
                 message=subject or "",
+                files=dict(files),
             )
             sha = None
             author_name = None
@@ -65,6 +67,7 @@ class GitLogSource(CommitSource):
             ins_total = 0
             del_total = 0
             files_changed = 0
+            files = {}
 
         for raw in lines:
             line = raw.rstrip("\n")
@@ -116,6 +119,13 @@ class GitLogSource(CommitSource):
                     ins_total += ins
                     del_total += dels
                     files_changed += 1
+                    path = m_ns.group("path")
+                    stats = files.get(path)
+                    if stats is None:
+                        files[path] = FileChangeStats(insertions=ins, deletions=dels)
+                    else:
+                        stats.insertions += ins
+                        stats.deletions += dels
                     in_message = False
                     continue
 
