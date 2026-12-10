@@ -79,6 +79,7 @@ async function loadAndRender(type, value, timeIntervalLabel) {
     
     renderExtensionsHorizontalBar(stats.language_statistics.files_extensions_total);
     buildLinesOfCodeChart(stats.lines_statistics.items);
+    renderWorkingTreeExtensions(stats);
   } catch (err) {
     console.error("Error fetching stats:", err);
   }
@@ -765,4 +766,56 @@ function renderAuthorsContributionsTable(authorsData) {
 
     tbody.appendChild(row);
   }
+}
+function renderWorkingTreeExtensions(stats) {
+  const summaryEl = document.getElementById("workingTreeSummary");
+  const emptyEl = document.getElementById("workingTreeEmpty");
+  const raw = (stats.additional_data || {}).extension_stats;
+
+  const rows = [];
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    for (const [ext, pair] of Object.entries(raw)) {
+      if (!Array.isArray(pair) || pair.length < 2) continue;
+      const files = Number(pair[0]) || 0;
+      const lines = Number(pair[1]) || 0;
+      if (files > 0 || lines > 0) rows.push({ ext, files, lines });
+    }
+  }
+  rows.sort((a, b) => b.lines - a.lines);
+
+  if (!rows.length) {
+    summaryEl.textContent = "";
+    emptyEl.classList.remove("d-none");
+    if (CHARTS["chartWorkingTree"]) {
+      CHARTS["chartWorkingTree"].destroy();
+      delete CHARTS["chartWorkingTree"];
+    }
+    return;
+  }
+
+  emptyEl.classList.add("d-none");
+  const totalFiles = rows.reduce((sum, r) => sum + r.files, 0);
+  const totalLines = rows.reduce((sum, r) => sum + r.lines, 0);
+  summaryEl.textContent = `${rows.length} extensions \u00b7 ${totalFiles.toLocaleString()} files \u00b7 ${totalLines.toLocaleString()} lines`;
+
+  renderChart("chartWorkingTree", {
+    type: "bar",
+    data: {
+      labels: rows.map((r) => r.ext),
+      datasets: [{
+        label: "Lines",
+        data: rows.map((r) => r.lines),
+        backgroundColor: "#74c0fc",
+        borderWidth: 1,
+      }],
+    },
+    options: {
+      indexAxis: "y",
+      responsive: true,
+      plugins: { legend: { position: "bottom" } },
+      scales: {
+        x: { beginAtZero: true, ticks: { precision: 0 } },
+      },
+    },
+  });
 }

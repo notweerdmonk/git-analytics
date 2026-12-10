@@ -63,6 +63,7 @@
                 <li class="nav-item"><a class="nav-link" data-view="authors" href="#authors">Authors</a></li>
                 <li class="nav-item"><a class="nav-link" data-view="loc" href="#loc">Lines of code</a></li>
                 <li class="nav-item"><a class="nav-link" data-view="commits" href="#commits">Commits</a></li>
+                <li class="nav-item"><a class="nav-link" data-view="stats" href="#stats">Stats</a></li>
             </ul>
         </aside>
         <!-- content -->
@@ -324,6 +325,32 @@
                                 </div>
                                 <div class="card-body">
                                     <canvas id="chartCommitsByDayOfMonth"></canvas>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+                <section class="view d-none" data-view="stats">
+                    <div class="row">
+                        <div class="col-md-12 mb-3">
+                            <h2>Stats</h2>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-12">
+                            <div class="card h-100 w-100">
+                                <div class="card-header">
+                                    <span>Working tree by file extension</span>
+                                    <i class="bi bi-info-circle"
+                                        data-bs-toggle="tooltip"
+                                        data-bs-placement="right"
+                                        title="Shows the current working tree: files and lines per file extension, computed in the background at server start. Unlike Lines of code, this is a snapshot of the files on disk now, not a history of changes.">
+                                    </i>
+                                </div>
+                                <div class="card-body">
+                                    <div id="workingTreeSummary" class="mb-2 text-muted"></div>
+                                    <p id="workingTreeEmpty" class="text-muted">Extension statistics aren't available yet (still computing in the background, or this server doesn't provide them; reload or change the range to retry).</p>
+                                    <canvas id="chartWorkingTree"></canvas>
                                 </div>
                             </div>
                         </div>
