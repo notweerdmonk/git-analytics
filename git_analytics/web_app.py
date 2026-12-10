@@ -1,10 +1,45 @@
+"""Falcon applications: browser web app and JSON-only UDS app."""
+
 import os
 from datetime import datetime
+from typing import Iterable, Optional
 
 import falcon  # type: ignore
 
+from git_analytics.factory import make_json_payload
 from git_analytics.interfaces import StatsEngine
 from git_analytics.server import AnalysisUnavailable
+
+
+def _hostname(host_header: str) -> str:
+    host = host_header.strip().lower()
+    if host.startswith("["):
+        end = host.find("]")
+        return host[1:end] if end > 0 else host
+    return host.split(":", 1)[0]
+
+
+class _SecurityMiddleware:
+    """Host allowlist (when configured) + nosniff on every response.
+
+    The API is unauthenticated by design (loopback-first deployment);
+    the allowlist stops DNS-rebinding reads from arbitrary websites
+    while still permitting the configured bind host and loopback names.
+    """
+
+    def __init__(self, allowed_hosts: Optional[Iterable[str]] = None) -> None:
+        self._allowed = (
+            None if allowed_hosts is None else {h.lower().strip("[]") for h in allowed_hosts}
+        )
+
+    def process_request(self, req, resp, resource=None, params=None) -> None:
+        if self._allowed is None:
+            return
+        if _hostname(req.host or "") not in self._allowed:
+            raise falcon.HTTPForbidden(description="host is not allowed for this server")
+
+    def process_response(self, req, resp, resource=None, params=None) -> None:
+        resp.set_header("X-Content-Type-Options", "nosniff")
 
 
 class GitAnalyticsResource:
@@ -22,19 +57,24 @@ class GitAnalyticsResource:
             start_date = datetime.strptime(start_str, "%Y-%m-%d").date() if start_str else None
             stop_date = datetime.strptime(stop_str, "%Y-%m-%d").date() if stop_str else None
         except ValueError:
-            raise falcon.HTTPBadRequest("Invalid date format", "Use YYYY-MM-DD")
+            raise falcon.HTTPBadRequest(title="Invalid date format", description="Use YYYY-MM-DD")
+
+        if start_date is not None and stop_date is not None and start_date > stop_date:
+            raise falcon.HTTPBadRequest(
+                title="Invalid date range", description="start_date must be on or before stop_date"
+            )
 
         try:
             data = self._engine.run(start_date=start_date, stop_date=stop_date)
         except AnalysisUnavailable as exc:
             raise falcon.HTTPServiceUnavailable(description=str(exc)) from exc
-        result = {key: dict(value) for key, value in data.items()}
-
-        resp.media = result
+        resp.media = make_json_payload(data)
 
 
-def create_web_app(engine: StatsEngine) -> falcon.App:
-    app = falcon.App()
+def create_web_app(
+    engine: StatsEngine, allowed_hosts: Optional[Iterable[str]] = None
+) -> falcon.App:
+    app = falcon.App(middleware=[_SecurityMiddleware(allowed_hosts)])
     analytics_resource = GitAnalyticsResource(engine)
 
     static_path = os.path.dirname(os.path.abspath(__file__)) + "/static/"
@@ -45,12 +85,14 @@ def create_web_app(engine: StatsEngine) -> falcon.App:
     return app
 
 
-def create_json_app(engine: StatsEngine) -> falcon.App:
+def create_json_app(
+    engine: StatsEngine, allowed_hosts: Optional[Iterable[str]] = None
+) -> falcon.App:
     """JSON-only app for the Unix socket listener.
 
     The local TUI never needs the static assets, and the daemon's UDS endpoint
     is documented as JSON-only, so unknown paths (including ``/``) are 404s.
     """
-    app = falcon.App()
+    app = falcon.App(middleware=[_SecurityMiddleware(allowed_hosts)])
     app.add_route("/api/statistics", GitAnalyticsResource(engine), suffix="statistics")
     return app

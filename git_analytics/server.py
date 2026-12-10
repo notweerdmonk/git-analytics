@@ -12,6 +12,7 @@ import socket
 import socketserver
 import stat
 import threading
+import time
 from concurrent.futures import CancelledError, Future
 from contextlib import contextmanager
 from datetime import date
@@ -26,26 +27,6 @@ T = TypeVar("T")
 
 class AnalysisUnavailable(RuntimeError):
     """The worker cannot accept work (stopped or queue full)."""
-
-
-class LockedEngine:
-    """Serialize ``run()`` calls from concurrent listeners.
-
-    GitPython's ``Repo`` is not safe for two threads iterating at once, and the
-    daemon can receive a browser request and a TUI request simultaneously.
-    """
-
-    def __init__(self, engine: CommitAnalyticsEngine) -> None:
-        self._engine = engine
-        self._lock = threading.Lock()
-
-    def run(
-        self,
-        start_date: Optional[date] = None,
-        stop_date: Optional[date] = None,
-    ) -> Dict[str, AnalyticsResult]:
-        with self._lock:
-            return self._engine.run(start_date=start_date, stop_date=stop_date)
 
 
 class AnalysisWorker:
@@ -98,12 +79,13 @@ class AnalysisWorker:
     def stop(self) -> None:
         if threading.current_thread() is self._thread:
             # Called from inside a job: joining ourselves would deadlock.
-            # Mark stopped, queue the sentinel for after this job, bail.
+            # Mark stopped, cancel the backlog so the sentinel fits, bail.
             with self._lock:
                 self._state = "stopped"
+            self._drain_cancelled()
             try:
                 self._queue.put_nowait(None)
-            except queue.Full:
+            except queue.Full:  # pragma: no cover - drained above
                 pass
             self._stop_complete.set()
             return
@@ -122,13 +104,7 @@ class AnalysisWorker:
             self._stop_complete.wait()
             return
         try:
-            while True:
-                try:
-                    item = self._queue.get_nowait()
-                except queue.Empty:
-                    break
-                if item is not None:
-                    item[1].cancel()
+            self._drain_cancelled()
             try:
                 self._queue.put_nowait(None)
             except queue.Full:  # pragma: no cover - drained above; belt and braces
@@ -137,6 +113,15 @@ class AnalysisWorker:
                 self._thread.join(timeout=self._STOP_JOIN_TIMEOUT)
         finally:
             self._stop_complete.set()
+
+    def _drain_cancelled(self) -> None:
+        while True:
+            try:
+                item = self._queue.get_nowait()
+            except queue.Empty:
+                return
+            if item is not None:
+                item[1].cancel()
 
     def _run(self) -> None:
         while True:
@@ -220,23 +205,44 @@ class QuietWSGIRequestHandler(WSGIRequestHandler):
     access logs.
     """
 
+    # Bound slow-loris style stalls: socketserver applies this as the
+    # per-operation timeout on accepted connections.
+    timeout = 60.0
+
     def log_message(self, format: str, *args) -> None:
         pass
 
 
-class ThreadingWSGIServer(socketserver.ThreadingMixIn, WSGIServer):
+class _QuietErrorServer:
+    """Suppress socketserver tracebacks when ``quiet_errors`` is set.
+
+    Handler-thread exceptions otherwise print full tracebacks to stderr,
+    which corrupts the local TUI screen. Daemon mode keeps the default
+    (traceback) for diagnosability.
+    """
+
+    quiet_errors = False
+
+    def handle_error(self, request, client_address):  # noqa: ANN001 - socketserver signature
+        if not self.quiet_errors:
+            super().handle_error(request, client_address)  # type: ignore[misc]
+
+
+class ThreadingWSGIServer(_QuietErrorServer, socketserver.ThreadingMixIn, WSGIServer):
     """Thread-per-request WSGI server (stdlib ``WSGIServer`` is serial)."""
 
     daemon_threads = True
 
 
-class UnixWSGIServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+class UnixWSGIServer(_QuietErrorServer, socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     """``wsgiref``-compatible server on an ``AF_UNIX`` socket."""
 
     daemon_threads = True
 
     def __init__(self, socket_path: str, app) -> None:
         super().__init__(socket_path, QuietWSGIRequestHandler)
+        bound = os.stat(socket_path)
+        self._socket_identity = (bound.st_dev, bound.st_ino)
         self.base_environ = {
             "GATEWAY_INTERFACE": "CGI/1.1",
             "SERVER_NAME": "localhost",
@@ -263,9 +269,16 @@ class UnixWSGIServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer)
         path = str(self.server_address)
         super().server_close()
         try:
-            os.unlink(path)
+            current = os.stat(path)
         except FileNotFoundError:
-            pass
+            return
+        # Only unlink if the path still names *our* socket: a successor
+        # server may have rebound the same path meanwhile.
+        if (current.st_dev, current.st_ino) == self._socket_identity:
+            try:
+                os.unlink(path)
+            except FileNotFoundError:
+                pass
 
 
 def prepare_uds_path(path: str) -> None:
@@ -276,16 +289,21 @@ def prepare_uds_path(path: str) -> None:
     if not stat.S_ISSOCK(os.stat(path).st_mode):
         raise RuntimeError(f"{path} exists and is not a socket")
 
-    probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    try:
-        probe.settimeout(0.2)
-        probe.connect(path)
-    except OSError:
-        os.unlink(path)
-    else:
-        raise RuntimeError(f"another git-analytics server is listening on {path}")
-    finally:
+    for _attempt in range(5):
+        probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            probe.settimeout(0.2)
+            probe.connect(path)
+        except OSError:
+            probe.close()
+            time.sleep(0.1)
+            continue
         probe.close()
+        raise RuntimeError(f"another git-analytics server is listening on {path}")
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass  # a third party removed it mid-probe; bind will recreate it
 
 
 def create_tcp_server(app, host: str, port: int) -> ThreadingWSGIServer:
@@ -294,7 +312,11 @@ def create_tcp_server(app, host: str, port: int) -> ThreadingWSGIServer:
 
 def create_uds_server(app, path: str) -> UnixWSGIServer:
     prepare_uds_path(path)
-    server = UnixWSGIServer(path, app)
+    previous_umask = os.umask(0o177)
+    try:
+        server = UnixWSGIServer(path, app)
+    finally:
+        os.umask(previous_umask)
     os.chmod(path, 0o600)
     return server
 

@@ -48,7 +48,10 @@ _BY_KEY = {preset.key: preset for preset in PRESETS}
 
 
 def get_preset(key: str) -> RangePreset:
-    return _BY_KEY[key]
+    try:
+        return _BY_KEY[key]
+    except KeyError:
+        raise ValueError(f"unknown range preset: {key!r}") from None
 
 
 def sub_months(value: date, months: int) -> date:
@@ -70,9 +73,13 @@ def compute_range(preset: RangePreset, today: Optional[date] = None) -> DateRang
         return DateRange(None, None)
 
     if preset.kind == "days":
+        if preset.value <= 0:
+            raise ValueError(f"preset {preset.key!r} must have a positive day count")
         return DateRange(today - timedelta(days=preset.value), today)
 
     if preset.kind == "months":
+        if preset.value <= 0:
+            raise ValueError(f"preset {preset.key!r} must have a positive month count")
         return DateRange(sub_months(today, preset.value), today)
 
     raise ValueError(f"unknown range kind: {preset.kind!r}")

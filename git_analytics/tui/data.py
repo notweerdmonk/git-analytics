@@ -4,9 +4,21 @@ These functions hold the same numbers the browser dashboard plots, and they
 never raise on missing sections: an empty payload yields empty series.
 """
 
+import math
 from typing import Any, Dict, List, Optional, Tuple
 
 from rich.markup import escape
+
+
+def _safe_int(value: Any) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def _as_dict(value: Any) -> Dict[str, Any]:
+    return value if isinstance(value, dict) else {}
 
 # Canonical order/colors copied from the web (static/js/git-analytics.js).
 COMMIT_TYPE_ORDER = ("feature", "fix", "docs", "style", "refactor", "test", "chore", "wip", "merge", "unknown")
@@ -38,11 +50,20 @@ def repo_name(payload: Dict[str, Any]) -> Optional[str]:
 
 def bus_factor(payload: Dict[str, Any]) -> int:
     value = (payload.get("post_data") or {}).get("bus_factor", 0)
-    return value if isinstance(value, int) else 0
+    # bools are ints in Python but not in the web's === checks; JSON 2.0
+    # arrives as float and should count like JS's 2.
+    if isinstance(value, bool):
+        return 0
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return 0
 
 
 def bus_factor_style(value: int) -> str:
-    if value <= 1:
+    # Mirrors the web exactly: ===1 danger, ===2 warning, else success.
+    if value == 1:
         return "danger"
     if value == 2:
         return "warning"
@@ -51,15 +72,16 @@ def bus_factor_style(value: int) -> str:
 
 def weekly_commit_types(payload: Dict[str, Any]) -> Tuple[List[str], Dict[str, List[int]]]:
     """Return ``(weeks, {type: counts_per_week})`` with zero-filled gaps."""
-    raw = (payload.get("commit_type") or {}).get("commit_type_by_week") or {}
+    raw = _as_dict(_as_dict(payload.get("commit_type")).get("commit_type_by_week"))
     weeks = sorted(raw)
-    present = {commit_type for week in raw.values() for commit_type in week}
+    present = {commit_type for week in raw.values() for commit_type in _as_dict(week)}
 
     types = [commit_type for commit_type in COMMIT_TYPE_ORDER if commit_type in present]
     types.extend(sorted(present - set(types)))
 
     rows: Dict[str, List[int]] = {
-        commit_type: [int(raw[week].get(commit_type, 0)) for week in weeks] for commit_type in types
+        commit_type: [_safe_int(_as_dict(raw[week]).get(commit_type, 0)) for week in weeks]
+        for commit_type in types
     }
     return weeks, rows
 
@@ -83,14 +105,14 @@ DELETIONS_COLOR = "#f783ac"
 
 def authors(payload: Dict[str, Any]) -> Dict[str, Dict[str, int]]:
     """Per-author commits/insertions/deletions, sorted by author name."""
-    raw = (payload.get("authors_statistics") or {}).get("authors") or {}
+    raw = _as_dict(_as_dict(payload.get("authors_statistics")).get("authors"))
     result: Dict[str, Dict[str, int]] = {}
     for name in sorted(raw):
-        stats = raw[name] or {}
+        stats = _as_dict(raw[name])
         result[name] = {
-            "commits": int(stats.get("commits", 0) or 0),
-            "insertions": int(stats.get("insertions", 0) or 0),
-            "deletions": int(stats.get("deletions", 0) or 0),
+            "commits": _safe_int(stats.get("commits", 0)),
+            "insertions": _safe_int(stats.get("insertions", 0)),
+            "deletions": _safe_int(stats.get("deletions", 0)),
         }
     return result
 
@@ -100,23 +122,28 @@ def author_colors(names: List[str]) -> Dict[str, str]:
 
 
 def author_commit_types(payload: Dict[str, Any], author: str) -> Tuple[List[str], List[int]]:
-    raw = ((payload.get("commit_type") or {}).get("author_commit_type_counter") or {}).get(author) or {}
+    raw = _as_dict(_as_dict(_as_dict(payload.get("commit_type")).get("author_commit_type_counter")).get(author))
     present = set(raw)
     types = [commit_type for commit_type in COMMIT_TYPE_ORDER if commit_type in present]
     types.extend(sorted(present - set(types)))
-    return types, [int(raw[commit_type]) for commit_type in types]
+    return types, [_safe_int(raw[commit_type]) for commit_type in types]
 
 
 def author_hours(payload: Dict[str, Any], author: str) -> List[int]:
-    raw = (payload.get("historical_statistics") or {}).get("hour_of_day") or {}
-    by_hour = {int(key): value for key, value in raw.items()}
-    return [int((by_hour.get(hour) or {}).get(author, 0)) for hour in range(24)]
+    raw = _as_dict(_as_dict(payload.get("historical_statistics")).get("hour_of_day"))
+    by_hour: Dict[int, Any] = {}
+    for key, value in raw.items():
+        try:
+            by_hour[int(key)] = value
+        except (TypeError, ValueError, OverflowError):
+            continue
+    return [_safe_int(_as_dict(by_hour.get(hour)).get(author, 0)) for hour in range(24)]
 
 
 def _extension_rows(raw: Dict[str, Any]) -> List[Tuple[str, int, int]]:
     """Non-empty ``(extension, insertions, deletions)`` rows, biggest first."""
     rows = [
-        (extension, int(stats.get("insertions", 0) or 0), int(stats.get("deletions", 0) or 0))
+        (extension, _safe_int(_as_dict(stats).get("insertions", 0)), _safe_int(_as_dict(stats).get("deletions", 0)))
         for extension, stats in raw.items()
     ]
     rows = [row for row in rows if row[1] or row[2]]
@@ -125,20 +152,24 @@ def _extension_rows(raw: Dict[str, Any]) -> List[Tuple[str, int, int]]:
 
 
 def author_extensions(payload: Dict[str, Any], author: str) -> List[Tuple[str, int, int]]:
-    raw = ((payload.get("language_statistics") or {}).get("files_extensions_by_author") or {}).get(author) or {}
+    raw = _as_dict(_as_dict(_as_dict(payload.get("language_statistics")).get("files_extensions_by_author")).get(author))
     return _extension_rows(raw)
 
 
 def extension_totals(payload: Dict[str, Any]) -> List[Tuple[str, int, int]]:
-    raw = (payload.get("language_statistics") or {}).get("files_extensions_total") or {}
+    raw = _as_dict(_as_dict(payload.get("language_statistics")).get("files_extensions_total"))
     return _extension_rows(raw)
 
 
 def loc_series(payload: Dict[str, Any]) -> Tuple[List[str], List[int]]:
     """Sorted ``(dates, cumulative_lines)`` from ``lines_statistics.items``."""
-    raw = (payload.get("lines_statistics") or {}).get("items") or []
+    raw = _as_dict(payload.get("lines_statistics")).get("items") or []
+    if not isinstance(raw, list):
+        return [], []
     points = sorted(
-        (str(item.get("date", "")), int(item.get("lines", 0) or 0)) for item in raw if item.get("date")
+        (str(_as_dict(item).get("date", "")), _safe_int(_as_dict(item).get("lines", 0)))
+        for item in raw
+        if _as_dict(item).get("date")
     )
     return [day for day, _ in points], [lines for _, lines in points]
 
@@ -162,28 +193,33 @@ def _history_series(
     """``(labels, sorted_authors, rows)`` for stacked per-author bars."""
     if numeric_keys:
         # JSON turns int hour/day keys into strings.
-        by_number = {int(key): value or {} for key, value in section.items()}
+        by_number: Dict[int, Any] = {}
+        for key, value in section.items():
+            try:
+                by_number[int(key)] = _as_dict(value)
+            except (TypeError, ValueError, OverflowError):
+                continue
         label_rows = [by_number.get(int(label), {}) for label in labels]
     else:
-        label_rows = [section.get(label) or {} for label in labels]
+        label_rows = [_as_dict(section.get(label)) for label in labels]
 
     names = sorted({name for row in label_rows for name in row})
-    rows = [[int(row.get(name, 0) or 0) for row in label_rows] for name in names]
+    rows = [[_safe_int(row.get(name, 0)) for row in label_rows] for name in names]
     return labels, names, rows
 
 
 def hour_series(payload: Dict[str, Any]) -> Tuple[List[str], List[str], List[List[int]]]:
-    section = (payload.get("historical_statistics") or {}).get("hour_of_day") or {}
+    section = _as_dict(_as_dict(payload.get("historical_statistics")).get("hour_of_day"))
     return _history_series(section, [str(hour) for hour in range(24)], numeric_keys=True)
 
 
 def weekday_series(payload: Dict[str, Any]) -> Tuple[List[str], List[str], List[List[int]]]:
-    section = (payload.get("historical_statistics") or {}).get("day_of_week") or {}
+    section = _as_dict(_as_dict(payload.get("historical_statistics")).get("day_of_week"))
     return _history_series(section, list(WEEKDAY_LABELS))
 
 
 def day_of_month_series(payload: Dict[str, Any]) -> Tuple[List[str], List[str], List[List[int]]]:
-    section = (payload.get("historical_statistics") or {}).get("day_of_month") or {}
+    section = _as_dict(_as_dict(payload.get("historical_statistics")).get("day_of_month"))
     return _history_series(section, [str(day) for day in range(1, 32)], numeric_keys=True)
 
 
@@ -210,11 +246,22 @@ def working_tree_extensions(payload: Dict[str, Any]) -> List[Tuple[str, int, int
         if isinstance(value, (str, bytes)):
             continue
         try:
-            files, lines = int(value[0]), int(value[1])
-        except (TypeError, ValueError, IndexError, KeyError, OverflowError):
+            raw_files, raw_lines = value[0], value[1]
+        except (TypeError, IndexError, KeyError):
             continue
-        if files < 0 or lines < 0:
+        if isinstance(raw_files, bool) or isinstance(raw_lines, bool):
             continue
+        try:
+            files_f, lines_f = float(raw_files), float(raw_lines)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        # Negativity is checked before truncation, matching the web:
+        # -0.5 must drop the row, not truncate into a kept (0, lines) row.
+        if not (math.isfinite(files_f) and math.isfinite(lines_f)):
+            continue
+        if files_f < 0 or lines_f < 0:
+            continue
+        files, lines = int(files_f), int(lines_f)
         if files or lines:
             rows.append((str(extension), files, lines))
     rows.sort(key=lambda row: (-row[2], row[0]))

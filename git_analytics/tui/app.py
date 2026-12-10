@@ -291,6 +291,13 @@ class GitAnalyticsApp(App[None]):
         self.payloads: Dict[Tuple[Optional[str], Optional[str]], Dict[str, Any]] = {}
         self._main_focus_pending = False
         self._startup_focus_pending = True
+        # Bumped on every load in _render_or_load (main thread); fetch
+        # workers capture their generation and stale completions are
+        # dropped in _store/_show_error. Thread workers cannot be
+        # cancelled, so without this an R-reload's superseded fetch
+        # finishing last would overwrite the fresher payload.
+        self._fetch_generation = 0
+        self._too_small = False
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="header"):
@@ -356,6 +363,8 @@ class GitAnalyticsApp(App[None]):
     def _apply_pending_focus(self) -> None:
         if not self._main_focus_pending:
             return
+        if self._is_too_small():
+            return
         if self.query_one("#views").display in (False, "none"):
             # Loading: keep the flag for _show_payload. Error screen: no
             # payload is coming, so drop it instead of leaking it.
@@ -368,11 +377,17 @@ class GitAnalyticsApp(App[None]):
     def on_resize(self, event: events.Resize) -> None:
         self.query_one("#footer-endpoint", Static).update(self._footer_endpoint_text())
         too_small = event.size.width < MIN_WIDTH or event.size.height < MIN_HEIGHT
+        was_too_small = self._too_small
+        self._too_small = too_small
         for selector in ("#header", "#body", "#footer-row"):
             for widget in self.query(selector):
                 widget.display = not too_small
         for widget in self.query("#too-small"):
             widget.display = too_small
+        if was_too_small and not too_small and self.focused is None:
+            # Restored from the too-small warning with focus nowhere:
+            # land in the main pane once the relayout settles.
+            self.call_after_refresh(self._refocus_if_lost)
 
     # ---- events ---------------------------------------------------------
 
@@ -395,6 +410,11 @@ class GitAnalyticsApp(App[None]):
         target = self._nav_target()
         if target is not None:
             return self._dispatch_nav(target, key)
+        if self._focus_on_range():
+            # Closed range Select only: the open overlay is an OptionList
+            # target above. Leaking to the view would scroll it behind
+            # the header chooser (space/l/h already SkipAction here).
+            return False
         if key in ("j", "k", "ctrl+d", "ctrl+u"):
             view = self.query_one(f"#view-{self.active_view}", BaseView)
             return self._dispatch_nav(view, key)
@@ -512,6 +532,9 @@ class GitAnalyticsApp(App[None]):
             return False
         return bool(matches) and matches.first(Select).expanded
 
+    def _is_too_small(self) -> bool:
+        return self._too_small or self.size.width < MIN_WIDTH or self.size.height < MIN_HEIGHT
+
     def check_action(self, action: str, parameters: Tuple[Any, ...]) -> Optional[bool]:
         """Disable app actions while the range dropdown is open.
 
@@ -521,7 +544,13 @@ class GitAnalyticsApp(App[None]):
         the Screen default, blur-dismissing the menu, and PgDn/PgUp fall
         through to the overlay's own paging (like ctrl+d/ctrl+u) while
         J/K are inert there.
+
+        Below the minimum size the real UI is hidden behind the warning,
+        so every action except quit is disabled too: keys must not switch
+        views, toggle the hidden sidebar, or open the range menu over it.
         """
+        if action not in ("quit", "dismiss") and self._is_too_small():
+            return False
         if action in _MENU_GATED_ACTIONS and self._range_expanded():
             return False
         return True
@@ -658,8 +687,9 @@ class GitAnalyticsApp(App[None]):
         key = self._key(self.current_range)
         payload = self.payloads.get(key)
         if payload is None:
+            self._fetch_generation += 1
             self._show_loading()
-            self._fetch(self.current_range.start, self.current_range.stop, key)
+            self._fetch(self.current_range.start, self.current_range.stop, key, self._fetch_generation)
         else:
             self._show_payload(payload)
 
@@ -669,17 +699,28 @@ class GitAnalyticsApp(App[None]):
         start: Optional[date],
         stop: Optional[date],
         key: Tuple[Optional[str], Optional[str]],
+        generation: Optional[int] = None,
     ) -> None:
         try:
             payload = self.provider.fetch(start, stop)
         except ProviderError as exc:
-            self.call_from_thread(self._show_error, key, str(exc))
+            self.call_from_thread(self._show_error, key, str(exc), generation)
         except Exception as exc:  # noqa: BLE001 - never leave the user on a blank screen
-            self.call_from_thread(self._show_error, key, f"unexpected error: {exc!r}")
+            self.call_from_thread(self._show_error, key, f"unexpected error: {exc!r}", generation)
         else:
-            self.call_from_thread(self._store, key, payload)
+            self.call_from_thread(self._store, key, payload, generation)
 
-    def _store(self, key: Tuple[Optional[str], Optional[str]], payload: Dict[str, Any]) -> None:
+    def _is_stale_fetch(self, generation: Optional[int]) -> bool:
+        return generation is not None and generation != self._fetch_generation
+
+    def _store(
+        self,
+        key: Tuple[Optional[str], Optional[str]],
+        payload: Dict[str, Any],
+        generation: Optional[int] = None,
+    ) -> None:
+        if self._is_stale_fetch(generation):
+            return
         self.payloads[key] = payload
         if key == self._key(self.current_range):
             self._show_payload(payload)
@@ -712,24 +753,40 @@ class GitAnalyticsApp(App[None]):
         self.query_one("#loading").display = False
         self.query_one("#error").display = False
         self.query_one("#views").display = True
-        self.query_one(f"#view-{self.active_view}", BaseView).render_payload(payload, self.current_preset.label)
+        view = self.query_one(f"#view-{self.active_view}", BaseView)
+        if view.payload is not payload:
+            # Re-showing the identical payload (e.g. reselecting the active
+            # view) must not rebuild it: Authors would lose the expanded
+            # accordion entry and table cursor, and focus inside a pruned
+            # collapsible could strand at None.
+            previous_payload = view.payload
+            try:
+                view.render_payload(payload, self.current_preset.label)
+            except Exception:
+                # Views set self.payload as their first line; restore it so
+                # a later show of this payload retries instead of being
+                # identity-skipped forever.
+                view.payload = previous_payload
+                raise
         # In the help modal app.focused is None (nothing focusable there);
         # moving focus underneath it would steal the restored focus on
         # dismiss, so payload-driven refocuses wait for the main screen.
-        if not isinstance(self.screen, HelpScreen) and (
-            self.focused is None
-            or ((self._startup_focus_pending or self._main_focus_pending) and self._focus_on_range())
-        ):
-            self._focus_main_pane()
-        self._startup_focus_pending = False
-        self._main_focus_pending = False
+        # The pending flags are consumed only when that refocus actually
+        # runs; under the modal they stay set for the next payload show.
+        if not isinstance(self.screen, HelpScreen):
+            if self.focused is None or (
+                (self._startup_focus_pending or self._main_focus_pending) and self._focus_on_range()
+            ):
+                self._focus_main_pane()
+            self._startup_focus_pending = False
+            self._main_focus_pending = False
         # Hiding the outgoing view clears focus only once the display
         # change is processed (after this method), so re-check lost focus
         # on the next refresh and land in the shown pane.
         self.call_after_refresh(self._refocus_if_lost)
 
     def _refocus_if_lost(self) -> None:
-        if isinstance(self.screen, HelpScreen):
+        if isinstance(self.screen, HelpScreen) or self._is_too_small():
             return
         if self.focused is None and self.query_one("#views").display not in (False, "none"):
             self._focus_main_pane()
@@ -739,10 +796,20 @@ class GitAnalyticsApp(App[None]):
         self.query_one("#views").display = False
         self.query_one("#loading").display = True
 
-    def _show_error(self, key: Tuple[Optional[str], Optional[str]], message: str) -> None:
-        self._main_focus_pending = False
+    def _show_error(
+        self,
+        key: Tuple[Optional[str], Optional[str]],
+        message: str,
+        generation: Optional[int] = None,
+    ) -> None:
+        # Stale checks come before any pending-flag clearing: a superseded
+        # fetch's error must not consume the new range's pending focus.
+        if self._is_stale_fetch(generation):
+            return
         if key != self._key(self.current_range):
             return
+        self._main_focus_pending = False
+        self._startup_focus_pending = False
         self.query_one("#loading").display = False
         self.query_one("#views").display = False
         self.query_one("#error", ErrorPane).show(message)

@@ -253,3 +253,26 @@ def test_legend_markup_escapes_author_names():
     legend = legend_markup(["A[red]B"], [1], {"A[red]B": "#8ce99a"})
 
     assert "\\[red]" in legend
+
+
+def test_bus_factor_rejects_bool_and_accepts_integral_float():
+    assert bus_factor({"post_data": {"bus_factor": True}}) == 0
+    assert bus_factor({"post_data": {"bus_factor": 2.0}}) == 2
+    assert bus_factor({"post_data": {"bus_factor": 1.5}}) == 0
+    # Web parity: only ===1 is danger; 0 (missing) is success there.
+    assert bus_factor_style(0) == "success"
+
+
+def test_malformed_sections_never_raise():
+    assert weekly_commit_types({"commit_type": {"commit_type_by_week": {"2025-W01": "oops"}}}) == (
+        ["2025-W01"],
+        {},
+    )
+    assert authors({"authors_statistics": {"authors": {"A": "oops"}}}) == {
+        "A": {"commits": 0, "insertions": 0, "deletions": 0}
+    }
+    assert hour_series({"historical_statistics": {"hour_of_day": {"x": {"A": 1}}}})[1] == []
+    assert loc_series({"lines_statistics": {"items": ["oops", {"date": "2025-01-01", "lines": "x"}]}}) == (
+        ["2025-01-01"],
+        [0],
+    )

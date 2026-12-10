@@ -156,6 +156,13 @@ def test_working_tree_extensions_tolerates_malformed_containers():
         ("tie_b", 1, 10),
         ("zero_files", 0, 7),
     ]
+    # Negativity is judged before truncation: -0.5 drops the row entirely
+    # instead of truncating into a kept (0, lines) row.
+    payload["additional_data"]["extension_stats"].update(
+        {"neg_fraction": [-0.5, 10], "bool_pair": [True, 3], "ok_fraction": [1.9, 2.9]}
+    )
+    assert ("neg_fraction", 0, 10) not in working_tree_extensions(payload)
+    assert ("ok_fraction", 1, 2) in working_tree_extensions(payload)
 
 
 @pytest.mark.asyncio

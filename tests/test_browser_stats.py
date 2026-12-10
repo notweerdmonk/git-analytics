@@ -23,3 +23,13 @@ def test_stats_panel_markup_and_renderer_wired():
         assert f'getElementById("{element_id}")' in js
     assert 'renderChart("chartWorkingTree"' in js
     assert 'href="#stats"' in html
+
+
+def test_server_strings_are_escaped_before_inner_html():
+    js = (STATIC / "js" / "git-analytics.js").read_text(encoding="utf-8")
+
+    assert "function escapeHtml(value)" in js
+    assert "${escapeHtml(stats.additional_data.name_branch)}" in js
+    assert "${escapeHtml(author)}" in js
+    assert "${stats.additional_data.name_branch}" not in js
+    assert "${author}" not in js

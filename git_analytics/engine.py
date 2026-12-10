@@ -1,10 +1,10 @@
 import os
+import stat
 from datetime import date, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
 from git_analytics.analyzers import bus_factor_post
-from git_analytics.entities import AnalyticsResult
 from git_analytics.interfaces import CommitSource
 
 
@@ -35,6 +35,17 @@ class FileAnalyticsEngine:
 
             for file in files:
                 file_path = Path(root) / file
+
+                # lstat (not stat): symlinks, FIFOs and devices in a cloned
+                # repo must never be opened — a symlink to /dev/zero or a
+                # FIFO would block or spin this walk forever. Directory
+                # symlinks are already not descended by os.walk.
+                try:
+                    mode = file_path.lstat().st_mode
+                except OSError:
+                    continue
+                if not stat.S_ISREG(mode):
+                    continue
 
                 extension = file_path.suffix if file_path.suffix else "(no extension)"
 
@@ -68,7 +79,7 @@ class CommitAnalyticsEngine:
         self,
         start_date: Optional[date] = None,
         stop_date: Optional[date] = None,
-    ) -> Dict[str, AnalyticsResult]:
+    ) -> Dict[str, Any]:
         analyzers = self._analyzers_factory()
 
         if start_date and stop_date and start_date > stop_date:
@@ -93,5 +104,7 @@ class CommitAnalyticsEngine:
         result["post_data"]["bus_factor"] = bus_factor_post(result)
 
         if self._additional_data:
-            result["additional_data"] = self._additional_data
+            # Copy: callers (QueuedEngine merge, handlers) must never mutate
+            # the engine's own dict across requests.
+            result["additional_data"] = dict(self._additional_data)
         return result

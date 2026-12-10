@@ -49,13 +49,19 @@ def _repo_name(repo: Repo) -> str:
 def build_engine(repo_path: str = ".", include_file_stats: bool = False) -> CommitAnalyticsEngine:
     """Build the engine for ``repo_path``.
 
-    ``include_file_stats`` adds the working-tree ``extension_stats`` payload the
-    browser receives. It is skipped for the TUI, which never reads it, and it
-    walks the checkout rather than the history, so it can be slow.
+    ``include_file_stats`` adds the working-tree ``extension_stats`` payload
+    synchronously. Server modes compute it in the background instead (see
+    ``main``); this parameter remains for embedders/tests that want the
+    value eagerly. The TUI Stats pane and the browser Stats panel display
+    it when present.
     """
     repo = Repo(repo_path)
+    try:
+        branch_name = repo.active_branch.name
+    except TypeError:  # detached HEAD: active_branch is unavailable
+        branch_name = f"(detached {repo.head.commit.hexsha[:7]})"
     additional_data: Dict[str, Any] = {
-        "name_branch": repo.active_branch.name,
+        "name_branch": branch_name,
         "name_repo": _repo_name(repo),
     }
 

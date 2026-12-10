@@ -382,8 +382,8 @@ def test_run_server_keeps_extension_stats_off_the_engine_queue(monkeypatch, tmp_
     monkeypatch.setattr(main_module, "ExtensionStatsHolder", FakeHolder)
     monkeypatch.setattr(main_module, "build_engine", lambda path: FakeEngine())
     monkeypatch.setattr(main_module, "create_tcp_server", lambda app, host, port: FakeServer())
-    monkeypatch.setattr(main_module, "create_web_app", lambda engine: object())
-    monkeypatch.setattr(main_module, "create_json_app", lambda engine: object())
+    monkeypatch.setattr(main_module, "create_web_app", lambda engine, allowed_hosts=None: object())
+    monkeypatch.setattr(main_module, "create_json_app", lambda engine, allowed_hosts=None: object())
 
     @contextmanager
     def fake_running(servers):

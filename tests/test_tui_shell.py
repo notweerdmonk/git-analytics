@@ -506,3 +506,63 @@ async def test_range_dropdown_bottom_border_is_fully_rendered(size):
             "All the time",
         ):
             assert label in screen_text
+
+
+@pytest.mark.asyncio
+async def test_stale_generation_results_are_dropped():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot)
+        key = app._key(app.current_range)
+        generation = app._fetch_generation
+
+        app._store(key, {"commits_summary": {"total_number_commit": 99}}, generation=generation - 1)
+        assert app.query_one("#view-overview", OverviewView).payload == PAYLOAD
+
+        app._main_focus_pending = True
+        app._show_error(key, "superseded failure", generation=generation - 1)
+        assert app._main_focus_pending is True
+        assert app.query_one("#error").display is False
+
+
+@pytest.mark.asyncio
+async def test_keys_do_not_operate_the_hidden_ui_when_too_small():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot)
+
+        await pilot.press("2")
+        await pilot.pause()
+        assert app.active_view == "overview"
+
+        await pilot.press("r")
+        await pilot.pause()
+        assert app.query_one("#range").expanded is False
+
+        sidebar_display = app.query_one("#sidebar").display
+        await pilot.press("s")
+        await pilot.pause()
+        assert app.query_one("#sidebar").display == sidebar_display
+
+
+@pytest.mark.asyncio
+async def test_nav_keys_do_not_leak_past_the_closed_range_select():
+    from textual.widgets import Select
+
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot)
+
+        select = app.query_one("#range", Select)
+        select.focus()
+        await pilot.pause()
+        view = app.query_one("#view-overview", OverviewView)
+        assert app.focused is select
+
+        await pilot.press("j")
+        await pilot.pause()
+        assert view.scroll_y == 0
+        assert app.focused is select

@@ -2,6 +2,7 @@
 
 from typing import Any, Dict, List
 
+from rich.markup import escape
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Static
@@ -36,13 +37,13 @@ class StatsPanel(Static):
         branch_name = branch(payload)
         lines: List[str] = [f"[b]Summary[/b] ({range_label.lower()})"]
         if branch_name:
-            lines.append(f"[b]Branch:[/b] {branch_name}")
+            lines.append(f"[b]Branch:[/b] {escape(str(branch_name))}")
         lines.extend(
             [
                 f"[b]Contributors:[/b] {values.get('total_number_authors', MISSING)}",
                 f"[b]Commits:[/b] {values.get('total_number_commit', MISSING)}",
-                f"[b]First commit:[/b] {values.get('date_first_commit', MISSING)}",
-                f"[b]Last commit:[/b] {values.get('date_last_commit', MISSING)}",
+                f"[b]First commit:[/b] {escape(str(values.get('date_first_commit', MISSING)))}",
+                f"[b]Last commit:[/b] {escape(str(values.get('date_last_commit', MISSING)))}",
             ]
         )
         self.update("\n".join(lines))
@@ -84,5 +85,5 @@ class OverviewView(BaseView):
             [COMMIT_TYPE_COLORS.get(name, "#dee2e6") for name in names],
             ylabel="commits",
         )
-        legend = "  ".join(f"[{COMMIT_TYPE_COLORS.get(name, '#dee2e6')}]■[/] {name}" for name in names)
+        legend = "  ".join(f"[{COMMIT_TYPE_COLORS.get(name, '#dee2e6')}]■[/] {escape(name)}" for name in names)
         self.query_one("#weekly-legend", Static).update(legend or "no data")

@@ -70,7 +70,18 @@ def donut_cells(
 
 
 class BrailleDonut(Static):
-    """Static that draws the current values as a braille ring or pie."""
+    """Static that draws the current values as a braille ring or pie.
+
+    The last ``render_values`` arguments are cached and repainted on
+    resize: values are often rendered while the widget still has the
+    8x4 fallback size (hidden accordion bodies), and ``Static`` content
+    is a snapshot that nothing re-renders when the real size arrives.
+    """
+
+    _values: Sequence[float] = ()
+    _colors: Sequence[str] = BOOTSTRAP_COLORS
+    _inner_ratio: float = 0.55
+    _has_values = False
 
     def render_values(
         self,
@@ -78,16 +89,28 @@ class BrailleDonut(Static):
         colors: Sequence[str] = BOOTSTRAP_COLORS,
         inner_ratio: float = 0.55,
     ) -> None:
+        self._values = tuple(values)
+        self._colors = tuple(colors) or BOOTSTRAP_COLORS
+        self._inner_ratio = inner_ratio
+        self._has_values = True
+        self._paint()
+
+    def on_resize(self, event) -> None:
+        if self._has_values:
+            self._paint()
+
+    def _paint(self) -> None:
         width = max(self.size.width, 8)
         height = max(self.size.height, 4)
-        rows = donut_cells(values, width, height, inner_ratio)
+        rows = donut_cells(self._values, width, height, self._inner_ratio)
 
         lines: List[str] = []
         for row in rows:
             line = "".join(
-                " " if sector < 0 else f"[{colors[sector % len(colors)]}]{char}[/]"
+                " " if sector < 0 else f"[{self._colors[sector % len(self._colors)]}]{char}[/]"
                 for char, sector in row
             )
             lines.append(line.rstrip())
-        rendered = "\n".join(lines).strip()
-        self.update(rendered or "no data")
+        # No outer strip(): it eats the top arc's leading indent.
+        rendered = "\n".join(lines)
+        self.update(rendered if rendered.strip() else "no data")

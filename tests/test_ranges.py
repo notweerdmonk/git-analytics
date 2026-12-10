@@ -35,7 +35,7 @@ def test_preset_table_matches_web_ui():
 
 
 def test_get_preset_unknown_key_raises():
-    with pytest.raises(KeyError):
+    with pytest.raises(ValueError, match="unknown range preset"):
         get_preset("weeks:3")
 
 

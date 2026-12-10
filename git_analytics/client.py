@@ -19,6 +19,12 @@ class ProviderError(RuntimeError):
     """Raised when the statistics endpoint cannot be read."""
 
 
+# Hard cap on one statistics response. Legit payloads are single-digit
+# megabytes even for large histories; this only stops a hostile or broken
+# server from exhausting client memory.
+_MAX_RESPONSE_BYTES = 64 * 1024 * 1024
+
+
 class UnixHTTPConnection(http.client.HTTPConnection):
     """``HTTPConnection`` that dials an ``AF_UNIX`` socket."""
 
@@ -44,19 +50,28 @@ class HttpStatsProvider:
         if params:
             target = f"{target}?{urlencode(params)}"
 
-        if self.endpoint.kind == "uds":
-            connection: http.client.HTTPConnection = UnixHTTPConnection(str(self.endpoint.path), self.timeout)
-        else:
-            connection = http.client.HTTPConnection(str(self.endpoint.host), self.endpoint.port, timeout=self.timeout)
-
+        connection: Optional[http.client.HTTPConnection] = None
         try:
+            if self.endpoint.kind == "uds":
+                connection = UnixHTTPConnection(str(self.endpoint.path), self.timeout)
+            else:
+                connection = http.client.HTTPConnection(
+                    str(self.endpoint.host), self.endpoint.port, timeout=self.timeout
+                )
             connection.request("GET", target, headers={"Accept": "application/json"})
             response = connection.getresponse()
-            body = response.read()
-        except OSError as exc:
+            body = response.read(_MAX_RESPONSE_BYTES + 1)
+        except (OSError, OverflowError, http.client.HTTPException) as exc:
             raise ProviderError(f"cannot reach {self.endpoint.display()}: {exc}") from exc
         finally:
-            connection.close()
+            if connection is not None:
+                connection.close()
+
+        if len(body) > _MAX_RESPONSE_BYTES:
+            raise ProviderError(
+                f"{self.endpoint.display()} returned an oversized statistics payload "
+                f"(>{_MAX_RESPONSE_BYTES} bytes)"
+            )
 
         if response.status != 200:
             raise ProviderError(f"{self.endpoint.display()} returned HTTP {response.status} {response.reason}")

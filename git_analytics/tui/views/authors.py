@@ -3,6 +3,8 @@
 import asyncio
 from typing import Any, Dict, List, Optional
 
+from rich.markup import escape
+from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
@@ -133,12 +135,11 @@ class AuthorsView(BaseView):
     async def on_collapsible_expanded(self, event: Collapsible.Expanded) -> None:
         """Build a lazy accordion body on first expand.
 
-        The (name, color) stamp travels on the placeholder widget itself,
-        so an expand landing mid-rebuild can never pair the new author map
-        with a not-yet-pruned shell.
+        The (payload, name, color) stamp travels on the placeholder widget
+        itself, so an expand landing mid-rebuild can never pair the new
+        author map with a not-yet-pruned shell, nor build a stale shell
+        from a superseded payload.
         """
-        if self.payload is None:
-            return
         collapsible = event.collapsible
         if collapsible.id is None or not collapsible.id.startswith("author-"):
             return
@@ -148,17 +149,22 @@ class AuthorsView(BaseView):
             return
         body = placeholders.first(Vertical)
         stamp = getattr(body, "lazy_author", None)
-        if not isinstance(stamp, tuple) or len(stamp) != 2 or body.children:
+        if not isinstance(stamp, tuple) or len(stamp) != 3 or body.children:
             return
-        name, color = stamp
-        # Snapshot the payload up front: render_payload may land while the
-        # mount is in flight, and both the body build and the donut refresh
-        # must use the payload this body was stamped from.
-        payload = self.payload
+        if getattr(body, "lazy_building", False):
+            return
+        payload, name, color = stamp
+        body.lazy_building = True  # type: ignore[attr-defined]
         try:
             await body.mount_all(self._author_body_widgets(payload, name, color))
         except Exception:  # noqa: BLE001 - failed build leaves the shell empty; a later expand/rebuild retries
+            try:
+                await body.remove_children()
+            except Exception:  # noqa: BLE001 - body may already be detached
+                pass
             return
+        finally:
+            body.lazy_building = False  # type: ignore[attr-defined]
         if not any(widget is body for widget in collapsible.walk_children()):
             return
         self.call_after_refresh(self._refresh_one_author_donut, index, name, payload)
@@ -200,10 +206,11 @@ class AuthorsView(BaseView):
     ) -> Collapsible:
         if lazy:
             body: Vertical = Vertical(id=f"author-body-{index}", classes="author-body")
-            setattr(body, "lazy_author", (name, colors[name]))
+            setattr(body, "lazy_author", (payload, name, colors[name]))
+            setattr(body, "lazy_building", False)
         else:
             body = Vertical(*self._author_body_widgets(payload, name, colors[name]), classes="author-body")
-        return Collapsible(body, title=name, id=f"author-{index}")
+        return Collapsible(body, title=escape(name), id=f"author-{index}")
 
     def _refresh_author_donuts(self, payload: Dict[str, Any], names: List[str]) -> None:
         for index, name in enumerate(names):
@@ -227,8 +234,10 @@ class AuthorsView(BaseView):
         table.clear()
         for name in names:
             entry = stats[name]
+            # Text (not str): DataTable parses str cells as Rich markup, so a
+            # crafted author name could restyle the cell or raise MarkupError.
             table.add_row(
-                name,
+                Text(name),
                 f"{entry['commits']:,}",
                 f"{entry['insertions']:,}",
                 f"{entry['deletions']:,}",

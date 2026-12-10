@@ -67,6 +67,19 @@ def test_make_json_payload_returns_plain_dicts():
     assert payload["post_data"]["bus_factor"] == 1
 
 
+def test_build_engine_survives_detached_head(tmp_path):
+    repo_path = tmp_path / "project"
+    repo_path.mkdir()
+    repo = make_repo(repo_path)
+    repo.head.reset(repo.head.commit, index=True, working_tree=True)
+    repo.git.checkout(repo.head.commit.hexsha)
+
+    engine = build_engine(str(repo_path))
+
+    name_branch = engine.run()["additional_data"]["name_branch"]
+    assert name_branch.startswith("(detached ")
+
+
 def test_repo_name_for_bare_and_dotgit_paths(tmp_path):
     bare = tmp_path / "bare.git"
     Repo.init(bare, bare=True)

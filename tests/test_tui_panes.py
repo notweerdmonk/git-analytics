@@ -1,4 +1,4 @@
-"""Pane focus tests: ctrl+t cycling, tab chain, focused-pane border tint."""
+"""Pane focus tests: tab/shift+tab cycling, focused-pane border tint."""
 
 import threading
 from datetime import date

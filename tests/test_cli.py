@@ -19,8 +19,10 @@ def test_parser_defaults():
     assert args.server is False
     assert args.connect is None
     assert args.repo is None
-    assert args.host == "127.0.0.1"
-    assert args.port == 8000
+    # Host/port defaults resolve in run_server (None here so mode
+    # validation can tell explicit values from defaults).
+    assert args.host is None
+    assert args.port is None
     assert args.uds is None
     assert args.no_uds is False
 

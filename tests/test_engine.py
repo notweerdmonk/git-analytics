@@ -1,8 +1,10 @@
+import os
 from datetime import date
+from pathlib import Path
 
 import freezegun
 
-from git_analytics.engine import CommitAnalyticsEngine
+from git_analytics.engine import CommitAnalyticsEngine, FileAnalyticsEngine
 from tests.fakes import FAKE_COMMITS, FakeAnalyzer, FakeCommitSource
 
 
@@ -59,3 +61,12 @@ def test_number_of_calls_with_start_and_stop_date_are_mixed_up():
     result = engine.run(start_date=start_date, stop_date=stop_date)["fake_analyzer"]
 
     assert len(result.list_sha) == 9
+
+
+def test_file_engine_skips_symlinks_and_non_regular_files(tmp_path: Path):
+    (tmp_path / "real.py").write_text("one\ntwo\n", encoding="utf-8")
+    (tmp_path / "link.py").symlink_to(tmp_path / "real.py")
+    (tmp_path / "dev.py").symlink_to("/dev/zero")
+    os.mkfifo(tmp_path / "pipe.py")
+
+    assert FileAnalyticsEngine(str(tmp_path)).run() == {".py": (1, 2)}

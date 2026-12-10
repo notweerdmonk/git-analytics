@@ -136,6 +136,14 @@ function computeRange(type, value) {
 
 // renderers
 
+// Server strings (author names, branch names, dates) come from the cloned
+// repo and are attacker-controlled; never interpolate them into innerHTML
+// unescaped.
+function escapeHtml(value) {
+  const entities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+  return String(value ?? "").replace(/[&<>"']/g, (ch) => entities[ch]);
+}
+
 function renderGeneralStatistics(stats, rangeLabel) {
   const s = stats.commits_summary;
   if (!s) return;
@@ -145,17 +153,17 @@ function renderGeneralStatistics(stats, rangeLabel) {
 
   let branchInfo = "";
   if (stats.additional_data && stats.additional_data.name_branch) {
-    branchInfo = `<strong>Branch:</strong> ${stats.additional_data.name_branch}<br>`;
+    branchInfo = `<strong>Branch:</strong> ${escapeHtml(stats.additional_data.name_branch)}<br>`;
   }
 
   summaryEl.innerHTML = `
       <div>
-        <strong>Summary</strong> (${rangeLabel.toLowerCase()})<br>
+        <strong>Summary</strong> (${escapeHtml(rangeLabel.toLowerCase())})<br>
         ${branchInfo}
-        <strong>Contributors:</strong> ${s.total_number_authors}<br>
-        <strong>Commits:</strong> ${s.total_number_commit}<br>
-        <strong>First commit:</strong> ${s.date_first_commit}<br>
-        <strong>Last commit:</strong> ${s.date_last_commit}
+        <strong>Contributors:</strong> ${escapeHtml(s.total_number_authors)}<br>
+        <strong>Commits:</strong> ${escapeHtml(s.total_number_commit)}<br>
+        <strong>First commit:</strong> ${escapeHtml(s.date_first_commit)}<br>
+        <strong>Last commit:</strong> ${escapeHtml(s.date_last_commit)}
       </div>
   `;
 }
@@ -173,7 +181,7 @@ function renderBusFactor(stats) {
   
   busFactorEl.innerHTML = `
     <div class="d-flex align-items-center justify-content-center h-100">
-      <strong class="h1 ${colorClass}">${busFactorVal}</strong> 
+      <strong class="h1 ${colorClass}">${escapeHtml(busFactorVal)}</strong> 
     </div>
   `;
 }
@@ -718,7 +726,7 @@ function renderAccordionAuthors(stats) {
       <div class="accordion-item">
         <h2 class="accordion-header" id="heading-${index}">
           <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#${collapseId}" aria-expanded="false" aria-controls="${collapseId}">
-            ${author}
+            ${escapeHtml(author)}
           </button>
         </h2>
         <div id="${collapseId}" class="accordion-collapse collapse" aria-labelledby="heading-${index}" data-bs-parent="#accordionAuthors">
@@ -758,10 +766,10 @@ function renderAuthorsContributionsTable(authorsData) {
     const row = document.createElement("tr");
 
     row.innerHTML = `
-      <td>${author}</td>
-      <td>${stats.commits}</td>
-      <td>${stats.insertions.toLocaleString()}</td>
-      <td>${stats.deletions.toLocaleString()}</td>
+      <td>${escapeHtml(author)}</td>
+      <td>${escapeHtml(stats.commits)}</td>
+      <td>${escapeHtml(stats.insertions.toLocaleString())}</td>
+      <td>${escapeHtml(stats.deletions.toLocaleString())}</td>
     `;
 
     tbody.appendChild(row);

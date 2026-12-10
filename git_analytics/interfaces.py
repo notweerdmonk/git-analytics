@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from datetime import date
-from typing import Dict, Iterator, Optional, Protocol
+from typing import Any, Dict, Iterator, Optional, Protocol
 
 from git_analytics.entities import AnalyticsCommit, AnalyticsResult
 
@@ -11,13 +11,18 @@ class CommitSource(ABC):
 
 
 class StatsEngine(Protocol):
-    """Anything the web resource can call: the raw engine or a locked wrapper."""
+    """Anything the web resource can call: the raw engine or a wrapper.
+
+    Returns a plain JSON-ready mapping; analyzer sections are
+    ``AnalyticsResult`` dataclasses, ``post_data``/``additional_data`` are
+    plain dicts.
+    """
 
     def run(
         self,
         start_date: Optional[date] = None,
         stop_date: Optional[date] = None,
-    ) -> Dict[str, AnalyticsResult]: ...
+    ) -> Dict[str, Any]: ...
 
 
 class CommitAnalyzer(ABC):

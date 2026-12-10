@@ -296,3 +296,98 @@ async def test_accordion_bodies_build_lazily_on_expand_above_threshold():
         assert any(0x2800 <= ord(char) <= 0x28FF for char in rendered)
         # Sized by the real layout (not the 8-column pre-layout fallback).
         assert max(len(line) for line in rendered.splitlines()) > 8
+
+
+@pytest.mark.asyncio
+async def test_eager_accordion_donut_paints_at_expanded_size():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("2")
+        await pilot.pause()
+        await pilot.pause()
+
+        view = app.query_one("#view-authors", AuthorsView)
+        view.query_one(Collapsible).collapsed = False
+        await pilot.pause()
+        await pilot.pause()
+
+        donut = view.query_one("#author-0 BrailleDonut", BrailleDonut)
+        assert donut.size.width > 8
+        rendered = str(donut.render())
+        assert max(len(line) for line in rendered.splitlines()) > 8
+
+
+@pytest.mark.asyncio
+async def test_reselecting_authors_preserves_expanded_state():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("2")
+        await pilot.pause()
+        await pilot.pause()
+
+        view = app.query_one("#view-authors", AuthorsView)
+        collapsible = view.query_one(Collapsible)
+        collapsible.collapsed = False
+        await pilot.pause()
+        await pilot.pause()
+
+        await pilot.press("2")
+        await pilot.pause()
+        await pilot.pause()
+
+        assert view.query_one(Collapsible) is collapsible
+        assert collapsible.collapsed is False
+
+
+@pytest.mark.asyncio
+async def test_lazy_collapsible_stamp_carries_its_payload():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider(_many_authors_payload(26)))
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("2")
+        await pilot.pause()
+        await pilot.pause()
+
+        view = app.query_one("#view-authors", AuthorsView)
+        body = view.query_one("#author-body-0")
+        stamp = body.lazy_author  # type: ignore[attr-defined]
+        assert stamp[0] is view.payload
+        assert stamp[1] == "Author00"
+
+
+@pytest.mark.asyncio
+async def test_markup_in_author_names_does_not_crash_views():
+    payload = {
+        "authors_statistics": {
+            "authors": {"[/]": {"commits": 1, "insertions": 2, "deletions": 1}}
+        },
+        "commit_type": {"author_commit_type_counter": {"[/]": {"feature": 1}}},
+        "historical_statistics": {"hour_of_day": {"9": {"[/]": 1}}},
+    }
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider(payload))
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("2")
+        await pilot.pause()
+        await pilot.pause()
+        table = app.query_one("#contributions-table", DataTable)
+        assert table.row_count == 1
+
+        await pilot.press("4")
+        await pilot.pause()
+        await pilot.pause()
+        assert app.active_view == "commits"

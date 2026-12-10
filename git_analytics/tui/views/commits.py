@@ -2,6 +2,7 @@
 
 from typing import Any, Dict, List, Tuple
 
+from rich.markup import escape
 from textual.app import ComposeResult
 from textual.containers import Vertical
 from textual.widgets import Static
@@ -56,5 +57,5 @@ class CommitsView(BaseView):
             [colors[name] for name in names],
             ylabel="commits",
         )
-        legend = "  ".join(f"[{colors[name]}]■[/] {name}" for name in names)
+        legend = "  ".join(f"[{colors[name]}]■[/] {escape(name)}" for name in names)
         self.query_one(f"#{prefix}-legend", Static).update(legend or "no data")

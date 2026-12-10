@@ -38,3 +38,15 @@ def test_sectors_start_at_twelve_oclock_and_run_clockwise():
     assert top[1] == 0
     assert bottom[1] == 1
     assert right[1] == 0
+
+
+def test_rendered_donut_keeps_top_row_indent():
+    from git_analytics.tui.widgets.donut import BrailleDonut
+
+    donut = BrailleDonut()
+    donut.render_values([1, 1])
+
+    first_line = str(donut.render()).splitlines()[0]
+    # The top arc is horizontally centred; stripping it flush-left
+    # detaches it from the body below.
+    assert first_line.startswith(" ")

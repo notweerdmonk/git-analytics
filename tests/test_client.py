@@ -122,3 +122,60 @@ def test_non_object_json_raises_provider_error():
         provider = HttpStatsProvider(Endpoint("tcp", host="127.0.0.1", port=server.server_address[1]))
         with pytest.raises(ProviderError, match="unexpected JSON"):
             provider.fetch(None, None)
+
+
+def test_fetch_maps_http_exceptions_to_provider_error(monkeypatch):
+    import http.client as http_client
+
+    from git_analytics import client as client_module
+    from git_analytics.endpoints import Endpoint
+
+    class BrokenConnection:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def request(self, *args, **kwargs):
+            pass
+
+        def getresponse(self):
+            raise http_client.BadStatusLine("garbage")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(client_module, "UnixHTTPConnection", BrokenConnection)
+    provider = HttpStatsProvider(Endpoint("uds", path="/nonexistent.sock"))
+
+    with pytest.raises(ProviderError, match="cannot reach"):
+        provider.fetch(None, None)
+
+
+def test_fetch_rejects_oversized_responses(monkeypatch):
+    from git_analytics import client as client_module
+    from git_analytics.endpoints import Endpoint
+
+    class HugeResponse:
+        status = 200
+        reason = "OK"
+
+        def read(self, amt=-1):
+            return b"x" * (client_module._MAX_RESPONSE_BYTES + 1)
+
+    class HugeConnection:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def request(self, *args, **kwargs):
+            pass
+
+        def getresponse(self):
+            return HugeResponse()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(client_module, "UnixHTTPConnection", HugeConnection)
+    provider = HttpStatsProvider(Endpoint("uds", path="/nonexistent.sock"))
+
+    with pytest.raises(ProviderError, match="oversized"):
+        provider.fetch(None, None)
