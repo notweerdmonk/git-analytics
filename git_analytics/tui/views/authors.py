@@ -148,11 +148,20 @@ class AuthorsView(BaseView):
             return
         body = placeholders.first(Vertical)
         stamp = getattr(body, "lazy_author", None)
-        if not isinstance(stamp, tuple) or body.children:
+        if not isinstance(stamp, tuple) or len(stamp) != 2 or body.children:
             return
         name, color = stamp
-        await body.mount_all(self._author_body_widgets(self.payload, name, color))
-        self.call_after_refresh(self._refresh_one_author_donut, index, name)
+        # Snapshot the payload up front: render_payload may land while the
+        # mount is in flight, and both the body build and the donut refresh
+        # must use the payload this body was stamped from.
+        payload = self.payload
+        try:
+            await body.mount_all(self._author_body_widgets(payload, name, color))
+        except Exception:  # noqa: BLE001 - failed build leaves the shell empty; a later expand/rebuild retries
+            return
+        if not any(widget is body for widget in collapsible.walk_children()):
+            return
+        self.call_after_refresh(self._refresh_one_author_donut, index, name, payload)
 
     def _author_body_widgets(self, payload: Dict[str, Any], name: str, color: str) -> List[Any]:
         extensions = author_extensions(payload, name)
