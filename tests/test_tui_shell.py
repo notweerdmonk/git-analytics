@@ -392,6 +392,7 @@ async def test_footer_legend_shows_digits_letters_and_keys():
             "2 Authors",
             "3 LOC",
             "4 Commits",
+            "5 sTats",
             "r Range",
             "R Reload",
             "s/S Toggle/Focus sidebar",
@@ -417,7 +418,7 @@ async def test_footer_legend_shows_digits_letters_and_keys():
             for span in spans
             if "bold" in str(span.style) and ("#ffa62b" in str(span.style) or "255,166,43" in str(span.style))
         ]
-        assert key_styled == ["?", "1", "O", "2", "A", "3", "L", "4", "C", "r", "R", "s/S", "q", "^p"]
+        assert key_styled == ["?", "1", "O", "2", "A", "3", "L", "4", "C", "5", "T", "r", "R", "s/S", "q", "^p"]
 
 
 @pytest.mark.asyncio
