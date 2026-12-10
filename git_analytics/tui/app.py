@@ -81,17 +81,38 @@ _FOOTER_EXTRA_ITEMS: Tuple[Tuple[str, str], ...] = (
 _FOOTER_LABEL_OVERRIDES = {"loc": "LOC"}
 
 
+def _view_mnemonics() -> Dict[str, Tuple[str, str]]:
+    """Map each view key to its ``(digit, letter)`` shortcut pair.
+
+    Derived from the ``show_view`` bindings themselves, so the legend can
+    never drift from the keys that actually work — in particular the Stats
+    view's letter is ``T`` (its binding), not ``S`` (its key initial, taken
+    by the sidebar toggle).
+    """
+    found: Dict[str, Dict[str, str]] = {}
+    for entry in GitAnalyticsApp.BINDINGS:  # resolved at call time (compose)
+        # BINDINGS entries may be plain (key, action[, description]) tuples.
+        binding = entry if isinstance(entry, Binding) else Binding(*entry)
+        if not binding.action.startswith("show_view("):
+            continue
+        view_key = binding.action.split("'")[1]
+        kind = "digit" if binding.key.isdigit() else "letter"
+        found.setdefault(view_key, {})[kind] = binding.key
+    return {key: (parts.get("digit", ""), parts.get("letter", "")) for key, parts in found.items()}
+
+
 def _footer_legend_text() -> Text:
     """One-line footer legend: ``{digit}/{letter}`` view mnemonics + app keys.
 
-    The letter is the view key's initial, uppercased — it matches the
-    uppercase mnemonic bindings (`O`/`A`/`L`/`C`, and `T` once the Stats
-    view exists). Digits stay as the primary shortcut display.
+    Digits stay as the primary shortcut display; letters are the uppercase
+    mnemonic bindings, shown in the same bold key style as the digits.
     """
-    items = [
-        (f"{index + 1}/{key[0].upper()}", _FOOTER_LABEL_OVERRIDES.get(key, label))
-        for index, (key, label) in enumerate(VIEWS)
-    ]
+    mnemonics = _view_mnemonics()
+    items = []
+    for key, label in VIEWS:
+        digit, letter = mnemonics.get(key, ("", ""))
+        token = f"{digit}/{letter}" if letter else digit
+        items.append((token, _FOOTER_LABEL_OVERRIDES.get(key, label)))
     items += list(_FOOTER_EXTRA_ITEMS)
     legend = Text()
     for position, (keys, label) in enumerate(items):
