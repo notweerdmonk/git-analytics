@@ -30,13 +30,17 @@ class FakeEngine:
         result: Optional[Dict[str, Any]] = None,
         gate: Optional[threading.Event] = None,
         error: Optional[Exception] = None,
+        entered: Optional[threading.Event] = None,
     ) -> None:
         self.result: Dict[str, Any] = result if result is not None else {"additional_data": {"name_branch": "main"}}
         self.gate = gate
         self.error = error
+        self.entered = entered
         self.thread_names: list = []
 
     def run(self, start_date=None, stop_date=None):
+        if self.entered is not None:
+            self.entered.set()
         self.thread_names.append(threading.current_thread().name)
         if self.gate is not None:
             self.gate.wait(10)
@@ -256,7 +260,8 @@ def test_compute_extension_stats_logs_failure_and_stays_absent(monkeypatch, caps
 
 def test_uds_server_answers_after_blocked_analysis(worker, tmp_path):
     gate = threading.Event()
-    engine = QueuedEngine(FakeEngine(gate=gate), worker)  # type: ignore[arg-type]
+    entered = threading.Event()
+    engine = QueuedEngine(FakeEngine(gate=gate, entered=entered), worker)  # type: ignore[arg-type]
     socket_path = tmp_path / "s.sock"
     server = create_uds_server(create_json_app(engine), str(socket_path))
     results: Dict[str, str] = {}
@@ -277,7 +282,7 @@ def test_uds_server_answers_after_blocked_analysis(worker, tmp_path):
     with running_servers([server]):
         thread = threading.Thread(target=lambda: results.update(body=get("/api/statistics")))
         thread.start()
-        time.sleep(0.3)
+        assert entered.wait(5)
         assert thread.is_alive()
 
         # A concurrent request answers while the analysis is blocked:
@@ -337,12 +342,17 @@ def test_run_server_keeps_extension_stats_off_the_engine_queue(monkeypatch, tmp_
     from git_analytics import main as main_module
 
     created: list = []
+    started: list = []
     real_thread = threading.Thread
 
     class RecordingThread(real_thread):  # type: ignore[misc]
         def __init__(self, *args, **kwargs):
             created.append(kwargs.get("name"))
             super().__init__(*args, **kwargs)
+
+        def start(self):
+            started.append(self.name)
+            super().start()
 
     submitted: list = []
 
@@ -387,4 +397,58 @@ def test_run_server_keeps_extension_stats_off_the_engine_queue(monkeypatch, tmp_
     )
     assert main_module.run_server(args) in (0, None)
     assert "extension-stats" in created
+    assert "extension-stats" in started
     assert submitted == []
+
+
+def test_concurrent_stop_waits_for_the_owner():
+    gate = threading.Event()
+    started = threading.Event()
+
+    def occupy() -> bool:
+        started.set()
+        return gate.wait(10)
+
+    w = AnalysisWorker()
+    w.start()
+    w.submit(occupy)
+    assert started.wait(5)
+
+    first = threading.Thread(target=w.stop)
+    second = threading.Thread(target=w.stop)
+    first.start()
+    second.start()
+    time.sleep(0.3)
+    assert first.is_alive()
+    assert second.is_alive()
+
+    gate.set()
+    first.join(timeout=5)
+    second.join(timeout=5)
+    assert not first.is_alive()
+    assert not second.is_alive()
+
+
+def test_statistics_returns_503_when_the_queue_is_full():
+    gate = threading.Event()
+    started = threading.Event()
+
+    def occupy() -> bool:
+        started.set()
+        return gate.wait(10)
+
+    w = AnalysisWorker()
+    w.start()
+    try:
+        w.submit(occupy)
+        assert started.wait(5)
+        for _ in range(AnalysisWorker._QUEUE_MAXSIZE):
+            w.submit(lambda: 1)
+
+        resp = falcon_testing.TestClient(create_web_app(QueuedEngine(FakeEngine(), w))).simulate_get(  # type: ignore[arg-type]
+            "/api/statistics"
+        )
+        assert resp.status_code == 503
+    finally:
+        gate.set()
+        w.stop()

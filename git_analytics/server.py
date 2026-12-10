@@ -12,7 +12,7 @@ import socket
 import socketserver
 import stat
 import threading
-from concurrent.futures import Future
+from concurrent.futures import CancelledError, Future
 from contextlib import contextmanager
 from datetime import date
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tuple, TypeVar, cast
@@ -78,13 +78,11 @@ class AnalysisWorker:
     def start(self) -> None:
         with self._lock:
             if self._state == "stopped":
-                raise RuntimeError(
-                    "analysis worker is stopped"
-                )
+                raise AnalysisUnavailable("analysis worker is stopped")
             if self._state == "running":
                 return
-            self._state = "running"
             self._thread.start()
+            self._state = "running"
 
     def submit(self, work: Callable[[], T]) -> Future[T]:
         with self._lock:
@@ -98,6 +96,17 @@ class AnalysisWorker:
             return future
 
     def stop(self) -> None:
+        if threading.current_thread() is self._thread:
+            # Called from inside a job: joining ourselves would deadlock.
+            # Mark stopped, queue the sentinel for after this job, bail.
+            with self._lock:
+                self._state = "stopped"
+            try:
+                self._queue.put_nowait(None)
+            except queue.Full:
+                pass
+            self._stop_complete.set()
+            return
         with self._lock:
             if self._state == "stopped":
                 already_stopping = True
@@ -107,8 +116,9 @@ class AnalysisWorker:
                 self._state = "stopped"
                 was_started = self._thread.is_alive()
         if already_stopping:
-            # A concurrent stop owns the drain/join; wait for it so
-            # "stopped" always means clean.
+            # A concurrent stop owns the drain/join; wait for it to finish
+            # (its join may time out and abandon a still-running job, but
+            # the sentinel is already queued and the worker exits after it).
             self._stop_complete.wait()
             return
         try:
@@ -188,7 +198,10 @@ class QueuedEngine:
         future = self._worker.submit(
             lambda: self._engine.run(start_date=start_date, stop_date=stop_date)
         )
-        result = future.result()
+        try:
+            result = future.result()
+        except CancelledError as exc:
+            raise AnalysisUnavailable("analysis cancelled (worker stopping)") from exc
         stats = self._extension_stats.get() if self._extension_stats is not None else None
         if stats is not None:
             merged = dict(result.get("additional_data") or {})
