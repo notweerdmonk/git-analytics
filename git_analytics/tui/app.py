@@ -54,10 +54,10 @@ VIEWS: Tuple[Tuple[str, str], ...] = (
 
 HELP_TEXT = """\
 Views
-  1 / o  Overview
-  2 / a  Authors
-  3 / l  Lines of code
-  4 / c  Commits
+  1 / O  Overview
+  2 / A  Authors
+  3 / L  Lines of code
+  4 / C  Commits
 
 Navigation
   j k, arrows      move in the sidebar, menus, tables, and dropdowns
@@ -126,12 +126,13 @@ class GitAnalyticsApp(App[None]):
         Binding("q", "quit", "Quit"),
         Binding("ctrl+c", "quit", "Quit", show=False),
         Binding("1", "show_view('overview')", "Overview"),
-        Binding("o", "show_view('overview')", "Overview", show=False),
+        Binding("O", "show_view('overview')", "Overview", show=False),
         Binding("2", "show_view('authors')", "Authors"),
-        Binding("a", "show_view('authors')", "Authors", show=False),
+        Binding("A", "show_view('authors')", "Authors", show=False),
         Binding("3", "show_view('loc')", "Lines of code"),
+        Binding("L", "show_view('loc')", "Lines of code", show=False),
         Binding("4", "show_view('commits')", "Commits"),
-        Binding("c", "show_view('commits')", "Commits", show=False),
+        Binding("C", "show_view('commits')", "Commits", show=False),
         Binding("r", "focus_range", "Range"),
         Binding("R", "reload", "Reload"),
         Binding("?", "help", "Help"),
@@ -249,23 +250,6 @@ class GitAnalyticsApp(App[None]):
             return
         self.action_show_view(VIEWS[event.index][0])
 
-    def on_key(self, event: events.Key) -> None:
-        """Fallback for `l` when the priority nav binding did not claim it.
-
-        The `l` Lines-of-code mnemonic lives here (not in BINDINGS) so the
-        priority `focus_in_pane` binding leaves header focus to this fallback
-        focused.
-        """
-        if (
-            event.key == "l"
-            and not isinstance(self.screen, HelpScreen)
-            and not self._range_expanded()
-            and self._nav_target() is None
-        ):
-            self.action_show_view("loc")
-            event.prevent_default()
-            event.stop()
-
     def _nav(self, key: str) -> bool:
         """Run one vim-nav key against the right target; True if handled."""
         if isinstance(self.screen, HelpScreen):
@@ -323,10 +307,17 @@ class GitAnalyticsApp(App[None]):
         keys = [key for key, _ in VIEWS]
         if name not in keys:
             return
+        previous = self.query_one(f"#view-{self.active_view}", BaseView)
+        focused = self.focused
         self.active_view = name
         self.query_one("#views", ContentSwitcher).current = f"view-{name}"
         self.query_one("#sidebar", ListView).index = keys.index(name)
         self._render_or_load()
+        if focused is not None and (focused is previous or previous in focused.ancestors):
+            # Focus was inside the outgoing view, which is now hidden:
+            # Textual clears it to None once the hide lands, so refocus
+            # the new main pane after the switch settles.
+            self.call_after_refresh(self._focus_main_pane)
 
     def action_focus_range(self) -> None:
         select = self.query_one("#range", Select)
@@ -402,18 +393,13 @@ class GitAnalyticsApp(App[None]):
         self._focus_main_pane()
 
     def _focus_main_pane(self) -> None:
-        """Focus the active view's first laid-out focusable descendant.
+        """Focus the active view itself (its top).
 
-        Regions can be stale (zero) right after a show flips display, in
-        which case the view itself takes focus — still in-pane, where Tab
-        can reach the widgets from there.
+        Landing on the first focusable descendant instead would scroll
+        the view to that widget (e.g. a collapsible title far below the
+        fold); from the root, Tab/Space reach the widgets in order.
         """
-        view = self.query_one(f"#view-{self.active_view}", BaseView)
-        for widget in view.query("*"):
-            if widget.can_focus and widget.region.width > 0:
-                widget.focus()
-                return
-        view.focus()
+        self.query_one(f"#view-{self.active_view}", BaseView).focus()
 
     def _focus_on_range(self) -> bool:
         """True when focus sits on the range chooser or its open overlay."""
@@ -450,11 +436,23 @@ class GitAnalyticsApp(App[None]):
             items.append(pane)
         items.extend(w for w in pane.query("*") if w.can_focus and w.region.width > 0)
 
-        if focused in items:
-            items[(items.index(focused) + direction) % len(items)].focus()
+        # The active view root is a focus stop with no visible highlight
+        # (the "void" before the first / after the last real element).
+        # Skip it as a target when highlighted alternatives exist, but step
+        # from it by DOM position when it currently holds focus.
+        view = self.query_one(f"#view-{self.active_view}", BaseView) if pane.id == "content" else None
+        targets = [w for w in items if w is not view] or items
+        if focused in targets:
+            targets[(targets.index(focused) + direction) % len(targets)].focus()
+        elif focused in items:
+            index = items.index(focused)
+            if direction > 0:
+                target = next((w for w in items[index + 1:] if w in targets), targets[0])
+            else:
+                target = next((w for w in reversed(items[:index]) if w in targets), targets[-1])
+            target.focus()
         # Otherwise the focused widget has no laid-out region yet (stale
-        # layout right after a switch): swallow the key rather than letting
-        # it fall through to the `l` mnemonic from inside a pane.
+        # layout right after a switch): swallow the key.
 
     def action_reload(self) -> None:
         self.payloads.clear()
@@ -525,12 +523,20 @@ class GitAnalyticsApp(App[None]):
         self.query_one("#error").display = False
         self.query_one("#views").display = True
         self.query_one(f"#view-{self.active_view}", BaseView).render_payload(payload, self.current_preset.label)
-        if (self._startup_focus_pending or self._main_focus_pending) and (
-            self.focused is None or self._focus_on_range()
+        if self.focused is None or (
+            (self._startup_focus_pending or self._main_focus_pending) and self._focus_on_range()
         ):
             self._focus_main_pane()
         self._startup_focus_pending = False
         self._main_focus_pending = False
+        # Hiding the outgoing view clears focus only once the display
+        # change is processed (after this method), so re-check lost focus
+        # on the next refresh and land in the shown pane.
+        self.call_after_refresh(self._refocus_if_lost)
+
+    def _refocus_if_lost(self) -> None:
+        if self.focused is None and self.query_one("#views").display not in (False, "none"):
+            self._focus_main_pane()
 
     def _show_loading(self) -> None:
         self.query_one("#error").display = False

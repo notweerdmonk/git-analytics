@@ -488,3 +488,72 @@ async def test_selection_during_slow_fetch_still_lands_in_the_main_pane():
         assert app.current_preset.key == "months:3"
         assert _in_content(app)
         assert app._main_focus_pending is False
+
+
+@pytest.mark.asyncio
+async def test_in_pane_cycle_never_lands_on_the_view_root_void():
+    """Regression: the view container was a blank stop before the first
+    and after the last real element in the cycle."""
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("2")
+        await pilot.pause()
+        await pilot.pause()
+
+        view = app.query_one("#view-authors", AuthorsView)
+        table = view.query_one("#contributions-table", DataTable)
+        table.focus()
+        await pilot.pause()
+
+        for _ in range(8):
+            await pilot.press("space")
+            await pilot.pause()
+            assert app.focused is not view
+            assert _in_content(app)
+
+        # From the view root itself, next goes to the first real element
+        # and previous wraps to the last.
+        view.focus()
+        await pilot.pause()
+        await pilot.press("space")
+        await pilot.pause()
+        assert app.focused is not view
+
+        view.focus()
+        await pilot.pause()
+        await pilot.press("h")
+        await pilot.pause()
+        assert app.focused is table
+
+
+@pytest.mark.asyncio
+async def test_view_switch_from_inside_a_view_refocuses_the_new_pane():
+    """Regression: switching views with focus inside the outgoing view
+    used to leave focus at None (no pane focused)."""
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("2")
+        await pilot.pause()
+        await pilot.pause()
+
+        view = app.query_one("#view-authors", AuthorsView)
+        table = view.query_one("#contributions-table", DataTable)
+        table.focus()
+        await pilot.pause()
+
+        await pilot.press("C")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        await pilot.pause()
+
+        assert app.active_view == "commits"
+        assert app.focused is not None
+        assert _in_content(app)

@@ -73,7 +73,7 @@ async def test_jk_move_the_sidebar_cursor_without_switching_views():
 
 
 @pytest.mark.asyncio
-async def test_l_cycles_in_pane_but_is_a_mnemonic_from_the_header():
+async def test_l_cycles_in_pane_and_uppercase_L_is_the_mnemonic():
     app = GitAnalyticsApp(ENDPOINT, FakeProvider())
 
     async with app.run_test(size=(160, 48)) as pilot:
@@ -91,12 +91,17 @@ async def test_l_cycles_in_pane_but_is_a_mnemonic_from_the_header():
         assert app.focused is sidebar
         assert app.active_view == "overview"
 
-        # From the header (outside both panes) `l` keeps its mnemonic.
+        # Lowercase mnemonics are unbound now (uppercase only).
         select = app.query_one("#range", Select)
         select.focus()
         await pilot.pause()
 
-        await pilot.press("l")
+        await pilot.press("c")
+        await pilot.pause()
+        assert app.active_view == "overview"
+        assert app.focused is select
+
+        await pilot.press("L")
         await pilot.pause()
         assert app.active_view == "loc"
 

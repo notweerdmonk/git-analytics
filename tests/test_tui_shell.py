@@ -148,7 +148,7 @@ async def test_mnemonic_keys_switch_views():
     async with app.run_test(size=(120, 40)) as pilot:
         await settle(app, pilot)
 
-        await pilot.press("c")
+        await pilot.press("C")
         await pilot.pause()
         assert app.active_view == "commits"
 

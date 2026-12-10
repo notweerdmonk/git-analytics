@@ -37,7 +37,7 @@ terminal UI with `--connect http://127.0.0.1:8000` (TCP works everywhere).
 
 | Key | Action |
 |---|---|
-| `1`-`4`, `o` `a` `l` `c` | Overview / Authors / Lines of code / Commits |
+| `1`-`4`, `O` `A` `L` `C` | Overview / Authors / Lines of code / Commits |
 | `j` `k`, arrows | move in the sidebar, menus, dropdowns, and tables (like the arrow keys) |
 | `Ctrl+D` / `Ctrl+U` | page down / up |
 | `Tab` / `Shift+Tab` | cycle panes (sidebar / content) |
