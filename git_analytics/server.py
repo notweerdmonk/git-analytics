@@ -51,27 +51,64 @@ class AnalysisWorker:
     accept loops and static assets stay responsive during a slow analysis
     and engine calls serialize by construction (this thread is their only
     caller; GitPython's ``Repo`` is not safe for concurrent iteration).
+
+    The queue is bounded: ``submit`` raises ``RuntimeError`` when full or
+    after ``stop()``, never blocking or orphaning a waiter. ``stop()``
+    cancels everything still queued (a running job finishes, or is
+    abandoned as a daemon after the join timeout) so shutdown and error
+    exits cannot hang on stale backlog.
     """
 
+    _QUEUE_MAXSIZE = 64
+    _STOP_JOIN_TIMEOUT = 10.0
+
     def __init__(self) -> None:
-        self._queue: "queue.Queue[Optional[Tuple[Callable[[], Any], Future[Any]]]]" = queue.Queue()
+        self._queue: "queue.Queue[Optional[Tuple[Callable[[], Any], Future[Any]]]]" = queue.Queue(
+            maxsize=self._QUEUE_MAXSIZE
+        )
         self._thread = threading.Thread(target=self._run, name="analysis-worker", daemon=True)
-        self._started = False
+        self._lock = threading.Lock()
+        self._state = "new"  # new -> running -> stopped
 
     def start(self) -> None:
-        if not self._started:
-            self._started = True
-            self._thread.start()
+        with self._lock:
+            if self._state == "stopped":
+                raise RuntimeError("analysis worker is stopped")
+            if self._state == "running":
+                return
+            self._state = "running"
+        self._thread.start()
 
     def submit(self, work: Callable[[], T]) -> Future[T]:
-        future: Future[T] = Future()
-        self._queue.put((work, future))
-        return future
+        with self._lock:
+            if self._state == "stopped":
+                raise RuntimeError("analysis worker is stopped")
+            future: Future[T] = Future()
+            try:
+                self._queue.put_nowait((work, future))
+            except queue.Full:
+                raise RuntimeError("analysis queue is full") from None
+            return future
 
     def stop(self) -> None:
-        if self._started:
-            self._queue.put(None)
-            self._thread.join()
+        with self._lock:
+            if self._state == "stopped":
+                return
+            self._state = "stopped"
+            was_started = self._thread.is_alive()
+        while True:
+            try:
+                item = self._queue.get_nowait()
+            except queue.Empty:
+                break
+            if item is not None:
+                item[1].cancel()
+        try:
+            self._queue.put_nowait(None)
+        except queue.Full:  # pragma: no cover - drained above; belt and braces
+            pass
+        if was_started:
+            self._thread.join(timeout=self._STOP_JOIN_TIMEOUT)
 
     def _run(self) -> None:
         while True:
@@ -137,7 +174,7 @@ class QueuedEngine:
         stats = self._extension_stats.get() if self._extension_stats is not None else None
         if stats is not None:
             merged = dict(result.get("additional_data") or {})
-            merged["extension_stats"] = stats
+            merged["extension_stats"] = dict(stats)
             merged_result = dict(result)
             merged_result["additional_data"] = cast(AnalyticsResult, merged)
             result = merged_result

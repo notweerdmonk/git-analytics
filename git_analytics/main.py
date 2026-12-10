@@ -114,8 +114,8 @@ def run_connect(args: argparse.Namespace) -> int:
 def _compute_extension_stats(holder: ExtensionStatsHolder, repo_path: str) -> None:
     try:
         holder.set(FileAnalyticsEngine(repo_path).run())
-    except Exception:  # noqa: BLE001 - absence is the designed degraded state
-        pass
+    except Exception as exc:  # noqa: BLE001 - absence is the designed degraded state
+        print(f"Warning: extension stats unavailable: {exc}", file=sys.stderr)
 
 
 def _close_servers(servers: List) -> None:
@@ -140,7 +140,12 @@ def run_server(args: argparse.Namespace) -> int:
     worker.start()
     holder = ExtensionStatsHolder()
     engine = QueuedEngine(raw_engine, worker, holder)
-    worker.submit(lambda: _compute_extension_stats(holder, repo_path))
+    # The walk is stateless and shares no Repo with the engine, so it runs
+    # on its own thread: queued ahead of API jobs it would head-of-line
+    # block the first statistics response (and wedge shutdown).
+    threading.Thread(
+        target=_compute_extension_stats, args=(holder, repo_path), name="extension-stats", daemon=True
+    ).start()
 
     servers: List = []
     try:
