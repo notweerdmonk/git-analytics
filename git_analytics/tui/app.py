@@ -309,11 +309,12 @@ class GitAnalyticsApp(App[None]):
             return
         previous = self.query_one(f"#view-{self.active_view}", BaseView)
         focused = self.focused
+        changed = name != self.active_view
         self.active_view = name
         self.query_one("#views", ContentSwitcher).current = f"view-{name}"
         self.query_one("#sidebar", ListView).index = keys.index(name)
         self._render_or_load()
-        if focused is not None and (focused is previous or previous in focused.ancestors):
+        if changed and focused is not None and (focused is previous or previous in focused.ancestors):
             # Focus was inside the outgoing view, which is now hidden:
             # Textual clears it to None once the hide lands, so refocus
             # the new main pane after the switch settles.
@@ -342,8 +343,9 @@ class GitAnalyticsApp(App[None]):
         """Disable app actions while the range dropdown is open.
 
         With type-to-search off, letter keys reach app bindings even with
-        the menu expanded (`q` would quit, `a` switch views behind the
-        menu). Navigation actions (`nav_*`) stay enabled.
+        the menu expanded (`q` would quit, `A` switch views behind it).
+        Navigation actions (`nav_*`) stay enabled; Tab falls through to
+        the Screen default, blur-dismissing the menu.
         """
         if action in _MENU_GATED_ACTIONS and self._range_expanded():
             return False
@@ -397,7 +399,7 @@ class GitAnalyticsApp(App[None]):
 
         Landing on the first focusable descendant instead would scroll
         the view to that widget (e.g. a collapsible title far below the
-        fold); from the root, Tab/Space reach the widgets in order.
+        fold); from the root, Space/l cycle into the widgets.
         """
         self.query_one(f"#view-{self.active_view}", BaseView).focus()
 
@@ -523,8 +525,12 @@ class GitAnalyticsApp(App[None]):
         self.query_one("#error").display = False
         self.query_one("#views").display = True
         self.query_one(f"#view-{self.active_view}", BaseView).render_payload(payload, self.current_preset.label)
-        if self.focused is None or (
-            (self._startup_focus_pending or self._main_focus_pending) and self._focus_on_range()
+        # In the help modal app.focused is None (nothing focusable there);
+        # moving focus underneath it would steal the restored focus on
+        # dismiss, so payload-driven refocuses wait for the main screen.
+        if not isinstance(self.screen, HelpScreen) and (
+            self.focused is None
+            or ((self._startup_focus_pending or self._main_focus_pending) and self._focus_on_range())
         ):
             self._focus_main_pane()
         self._startup_focus_pending = False
@@ -535,6 +541,8 @@ class GitAnalyticsApp(App[None]):
         self.call_after_refresh(self._refocus_if_lost)
 
     def _refocus_if_lost(self) -> None:
+        if isinstance(self.screen, HelpScreen):
+            return
         if self.focused is None and self.query_one("#views").display not in (False, "none"):
             self._focus_main_pane()
 

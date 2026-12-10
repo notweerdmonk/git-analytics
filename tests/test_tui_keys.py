@@ -243,7 +243,7 @@ async def test_open_range_menu_gates_app_actions():
         assert select.expanded is True
 
         highlighted = app.query(OptionList).first().highlighted
-        for key in ("a", "o", "c", "2", "R", "s", "S", "?", "space", "ctrl+space", "h", "l", "ctrl+c", "q", "r"):
+        for key in ("a", "o", "c", "A", "O", "C", "L", "2", "R", "s", "S", "?", "space", "ctrl+space", "h", "l", "ctrl+c", "q", "r"):
             await pilot.press(key)
             await pilot.pause()
             assert select.expanded is True, key

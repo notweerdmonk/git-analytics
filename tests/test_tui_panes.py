@@ -555,5 +555,77 @@ async def test_view_switch_from_inside_a_view_refocuses_the_new_pane():
         await pilot.pause()
 
         assert app.active_view == "commits"
-        assert app.focused is not None
-        assert _in_content(app)
+        assert app.focused is app.query_one("#view-commits")
+
+
+@pytest.mark.asyncio
+async def test_space_in_overview_stays_on_the_only_focusable_root():
+    """Overview has no highlighted descendants, so the root stays a target."""
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        view = app.query_one("#view-overview")
+        assert app.focused is view
+
+        await pilot.press("space")
+        await pilot.pause()
+        assert app.focused is view
+
+        await pilot.press("h")
+        await pilot.pause()
+        assert app.focused is view
+
+
+@pytest.mark.asyncio
+async def test_payload_arriving_under_help_does_not_steal_focus():
+    """Reload completing under the modal must not move underlying focus."""
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        sidebar = app.query_one("#sidebar", ListView)
+        sidebar.focus()
+        await pilot.pause()
+
+        await pilot.press("?")
+        await pilot.pause()
+        assert len(app.screen_stack) == 2
+
+        await pilot.press("R")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        await pilot.pause()
+
+        await pilot.press("q")
+        await pilot.pause()
+        assert len(app.screen_stack) == 1
+        assert app.focused is sidebar
+
+
+@pytest.mark.asyncio
+async def test_reselecting_the_current_view_keeps_focus_in_place():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("2")
+        await pilot.pause()
+        await pilot.pause()
+
+        view = app.query_one("#view-authors", AuthorsView)
+        table = view.query_one("#contributions-table", DataTable)
+        table.focus()
+        await pilot.pause()
+
+        await pilot.press("A")
+        await pilot.pause()
+        await pilot.pause()
+
+        assert app.focused is table
