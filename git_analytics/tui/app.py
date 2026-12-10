@@ -63,16 +63,21 @@ VIEWS: Tuple[Tuple[str, str], ...] = (
 _FOOTER_KEY_STYLE = Style(color="#ffa62b", bold=True)
 _FOOTER_DESC_STYLE = Style(color="#adb5bd")
 
-# Non-view legend items: (key display, label). "^p" is textual's default
-# command-palette binding (the stock Footer rendered it as "^P"; the legend
-# shows it lowercase, as typed). The hint stays (hand-rendered now that the
-# stock Footer, which used to supply it, is gone — the binding itself is
-# unchanged). Quit precedes the palette hint (Q23).
+# Help item, rendered first in the legend (Q24: discoverability first,
+# stays visible when narrow terminals squeeze the row).
+_FOOTER_HELP_ITEM: Tuple[str, str] = ("?", "Help")
+
+# Non-view legend items: (key display, label). "s/S" covers both sidebar
+# keys in one item — lowercase s toggles, uppercase S focuses (Q24).
+# "^p" is textual's default command-palette binding (the stock Footer
+# rendered it as "^P"; the legend shows it lowercase, as typed). The
+# hint stays (hand-rendered now that the stock Footer, which used to
+# supply it, is gone — the binding itself is unchanged). Quit precedes
+# the palette hint.
 _FOOTER_EXTRA_ITEMS: Tuple[Tuple[str, str], ...] = (
     ("r", "Range"),
     ("R", "Reload"),
-    ("?", "Help"),
-    ("s", "Sidebar"),
+    ("s/S", "Toggle/Focus sidebar"),
     ("q", "Quit"),
     ("^p", "Palette"),
 )
@@ -104,29 +109,48 @@ def _view_mnemonics() -> Dict[str, Tuple[str, str]]:
 
 
 def _footer_legend_text() -> Text:
-    """One-line footer legend: digit + mnemonic letter highlighted in the word.
+    """One-line footer legend: help first, then digit + highlighted letter.
 
-    Each view item shows its digit key token followed by the view label
-    with the binding's letter (located case-insensitively in the label)
-    rendered uppercased in the bold key style — ``1 **O**verview``, and
-    for the Stats view ``5 s**T**ats`` (its ``T`` is the second letter,
-    shown uppercase as bound rather than the word's own lowercase). If a
-    future view's letter does not occur in its label, fall back to the
-    explicit ``{digit}/{letter}`` token so the shortcut stays
-    discoverable. Non-view items keep straight key-token styling.
+    Order: ``? Help``, view items (digit key token + label with the
+    binding's letter highlighted in place), then range/reload/sidebar/
+    quit/palette items. The highlighted letter is located
+    case-insensitively in the label and shown uppercased as bound
+    (``1 **O**verview``); any prefix before it renders lowercased, so
+    Stats reads ``5 s**T**ats`` — a capital ``S`` there would collide
+    visually with the ``S`` focus-sidebar key. If a future view's
+    letter does not occur in its label, fall back to the explicit
+    ``{digit}/{letter}`` token. Items are separated by a single space
+    (styled key tokens keep them distinct; two-space gaps overflowed
+    the 120-column minimum once the ``s/S`` item joined — Q24).
     """
     mnemonics = _view_mnemonics()
     legend = Text()
-    for position, (key, label) in enumerate(VIEWS):
-        if position:
-            legend.append("  ")
+
+    def gap() -> None:
+        if len(legend):
+            legend.append(" ")
+
+    def plain_item(keys: str, label: str) -> None:
+        gap()
+        legend.append(keys, style=_FOOTER_KEY_STYLE)
+        legend.append(f" {label}", style=_FOOTER_DESC_STYLE)
+
+    plain_item(*_FOOTER_HELP_ITEM)
+    for key, label in VIEWS:
+        gap()
         digit, letter = mnemonics.get(key, ("", ""))
         label = _FOOTER_LABEL_OVERRIDES.get(key, label)
         index = label.lower().find(letter.lower()) if letter else -1
         if letter and index >= 0:
             legend.append(digit, style=_FOOTER_KEY_STYLE)
             legend.append(" ")
-            legend.append(label[:index], style=_FOOTER_DESC_STYLE)
+            # Lowercase only the first character of the prefix (Stats ->
+            # s**T**ats): a capital S there would collide visually with
+            # the S focus-sidebar key; later prefix chars keep their case.
+            prefix = label[:index]
+            if prefix:
+                prefix = prefix[0].lower() + prefix[1:]
+            legend.append(prefix, style=_FOOTER_DESC_STYLE)
             # Uppercase as bound: Stats renders s**T**ats, not s**t**ats.
             legend.append(label[index].upper(), style=_FOOTER_KEY_STYLE)
             legend.append(label[index + 1 :], style=_FOOTER_DESC_STYLE)
@@ -135,9 +159,7 @@ def _footer_legend_text() -> Text:
             legend.append(token, style=_FOOTER_KEY_STYLE)
             legend.append(f" {label}", style=_FOOTER_DESC_STYLE)
     for keys, label in _FOOTER_EXTRA_ITEMS:
-        legend.append("  ")
-        legend.append(keys, style=_FOOTER_KEY_STYLE)
-        legend.append(f" {label}", style=_FOOTER_DESC_STYLE)
+        plain_item(keys, label)
     return legend
 
 HELP_TEXT = """\

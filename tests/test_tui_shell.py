@@ -387,19 +387,21 @@ async def test_footer_legend_shows_digits_letters_and_keys():
         rendered = legend.render()
         plain = str(rendered)
         for token in (
+            "? Help",
             "1 Overview",
             "2 Authors",
             "3 LOC",
             "4 Commits",
             "r Range",
             "R Reload",
-            "? Help",
-            "s Sidebar",
+            "s/S Toggle/Focus sidebar",
             "q Quit",
             "^p Palette",
         ):
             assert token in plain
-        # Quit precedes the palette hint; palette is lowercase "^p".
+        # Help leads the legend; quit precedes the palette hint; palette
+        # is lowercase "^p".
+        assert plain.startswith("? Help")
         assert plain.index("q Quit") < plain.index("^p Palette")
         assert "^P" not in plain
         # No truncation splice (the stock Footer's overflow separator).
@@ -415,7 +417,7 @@ async def test_footer_legend_shows_digits_letters_and_keys():
             for span in spans
             if "bold" in str(span.style) and ("#ffa62b" in str(span.style) or "255,166,43" in str(span.style))
         ]
-        assert key_styled == ["1", "O", "2", "A", "3", "L", "4", "C", "r", "R", "?", "s", "q", "^p"]
+        assert key_styled == ["?", "1", "O", "2", "A", "3", "L", "4", "C", "r", "R", "s/S", "q", "^p"]
 
 
 @pytest.mark.asyncio
@@ -430,7 +432,9 @@ async def test_footer_legend_is_complete_at_minimum_size():
         # Nothing dropped at the minimum size, even though the endpoint
         # label is squeezed to the remaining columns.
         assert "^p Palette" in plain
+        assert "s/S Toggle/Focus sidebar" in plain
         assert "q Quit" in plain
+        assert plain.index("? Help") == 0
         assert plain.index("q Quit") < plain.index("^p Palette")
         assert legend.region.width >= len(plain)
 
@@ -447,7 +451,7 @@ def test_footer_legend_highlights_letter_inside_word(monkeypatch):
 
     text = app_module._footer_legend_text()
 
-    assert text.plain.startswith("5 STats")
+    assert text.plain.startswith("? Help 5 sTats")
     key_styled = [
         text.plain[span.start : span.end]
         for span in text.spans
@@ -463,7 +467,7 @@ def test_footer_legend_falls_back_when_letter_absent_from_label(monkeypatch):
 
     text = app_module._footer_legend_text()
 
-    assert text.plain.startswith("9/Z Overview")
+    assert text.plain.startswith("? Help 9/Z Overview")
 
 
 @pytest.mark.asyncio
