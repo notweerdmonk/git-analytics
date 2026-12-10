@@ -92,6 +92,7 @@ async def test_stats_view_renders_chart_and_summary():
         assert "12 files" in summary
         assert "150 lines" in summary
         assert view.query_one("#stats-empty").display is False
+        assert "Lines" in str(view.query_one("#stats-legend", Static).render())
 
 
 @pytest.mark.asyncio
@@ -128,3 +129,80 @@ async def test_stats_navigation_and_sidebar_entry():
         await pilot.pause()
         assert app.active_view == "stats"
         assert sidebar.index == 4
+
+
+def test_working_tree_extensions_tolerates_malformed_containers():
+    assert working_tree_extensions({"additional_data": ["not-a-dict"]}) == []
+    assert working_tree_extensions({"additional_data": {"extension_stats": [1, 2]}}) == []
+    assert working_tree_extensions({"additional_data": {"extension_stats": "nope"}}) == []
+
+    payload = {
+        "additional_data": {
+            "extension_stats": {
+                "strval": "12",
+                "neg": [-1, 5],
+                "none": None,
+                "zero_files": [0, 7],
+                "tie_b": [1, 10],
+                "tie_a": [2, 10],
+            }
+        }
+    }
+    assert working_tree_extensions(payload) == [
+        ("tie_a", 2, 10),
+        ("tie_b", 1, 10),
+        ("zero_files", 0, 7),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_stats_view_toggles_between_data_and_placeholder():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider(WITH_STATS))
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("5")
+        await pilot.pause()
+        await pilot.pause()
+
+        view = app.query_one("#view-stats", StatsView)
+        chart = view.query_one("#stats-chart", BarChart)
+        empty = view.query_one("#stats-empty", Static)
+        summary = view.query_one("#stats-summary", Static)
+        legend = view.query_one("#stats-legend", Static)
+        assert chart.display is True
+
+        view.render_payload(BASE)
+        assert chart.display is False
+        assert empty.display is True
+        assert str(summary.render()).strip() == ""
+        assert str(legend.render()).strip() == ""
+
+        view.render_payload(WITH_STATS)
+        assert chart.display is True
+        assert empty.display is False
+        assert "150 lines" in str(summary.render())
+
+
+@pytest.mark.asyncio
+async def test_sidebar_click_selects_stats_and_space_stays_on_root():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider(WITH_STATS))
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.click("#nav-stats")
+        await pilot.pause()
+        await pilot.pause()
+        assert app.active_view == "stats"
+
+        view = app.query_one("#view-stats", StatsView)
+        view.focus()
+        await pilot.pause()
+
+        await pilot.press("space")
+        await pilot.pause()
+        assert app.focused is view

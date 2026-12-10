@@ -45,7 +45,7 @@ from git_analytics.tui.widgets import ErrorPane, LoadingPane, TooSmall
 MIN_WIDTH = 120
 MIN_HEIGHT = 40
 
-# (key, label) in web order; the index is also the 1-4 shortcut.
+# (key, label) in web order; the index is also the 1-5 shortcut.
 VIEWS: Tuple[Tuple[str, str], ...] = (
     ("overview", "Overview"),
     ("authors", "Authors"),
@@ -206,7 +206,7 @@ _MENU_GATED_ACTIONS = frozenset(
 # cursor widgets use cursor_* and scrollables fall back to scroll_*.
 # Pane-scroll keys (shift+j/k, pgdn/pgup) act on the pane containing
 # focus: the sidebar pages its list (only visibly if it ever overflows;
-# with four items at supported sizes it never does — the branch is kept
+# with five items at supported sizes it never does — the branch is kept
 # for symmetry and stays a no-op), the content pane scrolls the view.
 PANE_SCROLL_ACTIONS: Dict[str, Dict[str, Tuple[str, ...]]] = {
     "J": {"sidebar": ("page_down",), "content": ("scroll_down",)},

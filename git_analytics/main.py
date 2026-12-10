@@ -111,11 +111,14 @@ def run_connect(args: argparse.Namespace) -> int:
     return 0
 
 
-def _compute_extension_stats(holder: ExtensionStatsHolder, repo_path: str) -> None:
+def _compute_extension_stats(holder: ExtensionStatsHolder, repo_path: str, quiet: bool = False) -> None:
     try:
         holder.set(FileAnalyticsEngine(repo_path).run())
     except Exception as exc:  # noqa: BLE001 - absence is the designed degraded state
-        print(f"Warning: extension stats unavailable: {exc}", file=sys.stderr)
+        # Local mode shares the terminal with the child TUI: stay quiet
+        # there (the same hazard QuietWSGIRequestHandler exists for).
+        if not quiet:
+            print(f"Warning: extension stats unavailable: {exc}", file=sys.stderr)
 
 
 def _close_servers(servers: List) -> None:
@@ -220,7 +223,7 @@ def run_local(args: argparse.Namespace) -> int:
     holder = ExtensionStatsHolder()
     engine = QueuedEngine(raw_engine, worker, holder)
     stats_thread = threading.Thread(
-        target=_compute_extension_stats, args=(holder, repo_path), name="extension-stats", daemon=True
+        target=_compute_extension_stats, args=(holder, repo_path, True), name="extension-stats", daemon=True
     )
     try:
         server = create_uds_server(create_json_app(engine), uds_path)

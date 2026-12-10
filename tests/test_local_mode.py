@@ -1,3 +1,5 @@
+import threading
+import time
 from typing import Any, cast
 
 from git import InvalidGitRepositoryError
@@ -76,3 +78,38 @@ def test_local_spawn_fallback_uses_connect(monkeypatch, tmp_path):
 
     assert seen == [Endpoint("uds", path=str(socket_path))]
     assert not socket_path.exists()
+
+
+def test_local_schedules_extension_stats_quietly(monkeypatch, tmp_path):
+    seen: dict = {}
+
+    def fake_compute(holder, repo_path, quiet=False):
+        seen["thread"] = threading.current_thread().name
+        seen["quiet"] = quiet
+        holder.set({".py": (2, 40)})
+
+    monkeypatch.setattr(main, "_compute_extension_stats", fake_compute)
+    monkeypatch.setattr(main, "build_engine", lambda repo_path, include_file_stats=False: FakeEngine())
+
+    def fake_tui(endpoint):
+        from git_analytics.client import HttpStatsProvider
+
+        provider = HttpStatsProvider(endpoint)
+        for _ in range(50):
+            payload = provider.fetch(None, None)
+            if "extension_stats" in payload.get("additional_data", {}):
+                (tmp_path / "payload.json").write_text(
+                    __import__("json").dumps(payload["additional_data"]["extension_stats"]),
+                    encoding="utf-8",
+                )
+                return
+            time.sleep(0.1)
+
+    monkeypatch.setattr(main, "load_tui", lambda: fake_tui)
+
+    assert main.run_local(local_args(tmp_path)) == 0
+    assert seen["thread"] == "extension-stats"
+    assert seen["quiet"] is True
+    import json
+
+    assert json.loads((tmp_path / "payload.json").read_text(encoding="utf-8")) == {".py": [2, 40]}

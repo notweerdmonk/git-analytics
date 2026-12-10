@@ -14,7 +14,7 @@ LINES_COLOR = "#74c0fc"
 
 EMPTY_TEXT = (
     "Extension statistics aren't available yet "
-    "(still computing in the background, or this server doesn't provide them)."
+    "(still computing in the background, or this server doesn't provide them; press R to reload)."
 )
 
 

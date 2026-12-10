@@ -199,14 +199,23 @@ def working_tree_extensions(payload: Dict[str, Any]) -> List[Tuple[str, int, int
     Note the semantics differ from ``extension_totals`` (history churn):
     these are current working-tree contents, not insertions/deletions.
     """
-    raw = (payload.get("additional_data") or {}).get("extension_stats") or {}
+    additional = payload.get("additional_data")
+    if not isinstance(additional, dict):
+        return []
+    raw = additional.get("extension_stats")
+    if not isinstance(raw, dict):
+        return []
     rows: List[Tuple[str, int, int]] = []
     for extension, value in raw.items():
+        if isinstance(value, (str, bytes)):
+            continue
         try:
             files, lines = int(value[0]), int(value[1])
         except (TypeError, ValueError, IndexError, KeyError):
             continue
+        if files < 0 or lines < 0:
+            continue
         if files or lines:
             rows.append((str(extension), files, lines))
-    rows.sort(key=lambda row: row[2], reverse=True)
+    rows.sort(key=lambda row: (-row[2], row[0]))
     return rows
