@@ -348,10 +348,8 @@
             a.classList.toggle('active', a.dataset.view === name);
             });
             views.forEach(v => v.classList.toggle('d-none', v.dataset.view !== name));
-            if (!initedViews.has(name)) {
-            initViewCharts(name);
-            initedViews.add(name);
-            }
+            // Charts render eagerly on load (git-analytics.js); there is no
+            // per-view lazy initialization to run here.
         }
 
         nav.addEventListener('click', (e) => {
