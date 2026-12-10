@@ -30,9 +30,12 @@ from git_analytics.endpoints import (
     default_uds_path,
     parse_endpoint,
 )
+from git_analytics.engine import FileAnalyticsEngine
 from git_analytics.factory import build_engine
 from git_analytics.server import (
-    LockedEngine,
+    AnalysisWorker,
+    ExtensionStatsHolder,
+    QueuedEngine,
     create_tcp_server,
     create_uds_server,
     running_servers,
@@ -108,6 +111,13 @@ def run_connect(args: argparse.Namespace) -> int:
     return 0
 
 
+def _compute_extension_stats(holder: ExtensionStatsHolder, repo_path: str) -> None:
+    try:
+        holder.set(FileAnalyticsEngine(repo_path).run())
+    except Exception:  # noqa: BLE001 - absence is the designed degraded state
+        pass
+
+
 def _close_servers(servers: List) -> None:
     for server in servers:
         try:
@@ -121,10 +131,16 @@ def run_server(args: argparse.Namespace) -> int:
     uds_path = args.uds or default_uds_path()
 
     try:
-        engine = LockedEngine(build_engine(repo_path, include_file_stats=True))
+        raw_engine = build_engine(repo_path)
     except InvalidGitRepositoryError:
         print(f"Error: {repo_path} is not a git repository.", file=sys.stderr)
         return 1
+
+    worker = AnalysisWorker()
+    worker.start()
+    holder = ExtensionStatsHolder()
+    engine = QueuedEngine(raw_engine, worker, holder)
+    worker.submit(lambda: _compute_extension_stats(holder, repo_path))
 
     servers: List = []
     try:
@@ -134,10 +150,12 @@ def run_server(args: argparse.Namespace) -> int:
             servers.append(create_uds_server(create_json_app(engine), uds_path))
     except OSError as exc:
         _close_servers(servers)
+        worker.stop()
         print(f"Error: cannot bind {args.host}:{args.port}: {exc}", file=sys.stderr)
         return 1
     except RuntimeError as exc:
         _close_servers(servers)
+        worker.stop()
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
@@ -151,6 +169,7 @@ def run_server(args: argparse.Namespace) -> int:
         with running_servers(servers):
             _wait_for_stop()
     finally:
+        worker.stop()
         print("Stopped.")
 
     return 0
@@ -184,11 +203,17 @@ def run_local(args: argparse.Namespace) -> int:
     uds_path = args.uds or default_uds_path()
 
     try:
-        engine = LockedEngine(build_engine(repo_path))
-        server = create_uds_server(create_json_app(engine), uds_path)
+        raw_engine = build_engine(repo_path)
     except InvalidGitRepositoryError:
         print(f"Error: {repo_path} is not a git repository.", file=sys.stderr)
         return 1
+
+    # Not started yet: in fork mode the child must not inherit a live
+    # worker thread (it only ever hosts the TUI).
+    worker = AnalysisWorker()
+    engine = QueuedEngine(raw_engine, worker)
+    try:
+        server = create_uds_server(create_json_app(engine), uds_path)
     except RuntimeError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
@@ -198,14 +223,19 @@ def run_local(args: argparse.Namespace) -> int:
 
     endpoint = Endpoint("uds", path=uds_path)
 
-    if _HAS_FORK:
-        pid = os.fork()
-        if pid == 0:
-            _run_child_tui(server, endpoint)
-        return _wait_for_child(server, pid)
+    try:
+        if _HAS_FORK:
+            pid = os.fork()
+            if pid == 0:
+                _run_child_tui(server, endpoint)
+            worker.start()
+            return _wait_for_child(server, pid)
 
-    with running_servers([server]):
-        return _spawn_tui(endpoint)
+        worker.start()
+        with running_servers([server]):
+            return _spawn_tui(endpoint)
+    finally:
+        worker.stop()
 
 
 def _run_child_tui(server, endpoint: Endpoint) -> None:

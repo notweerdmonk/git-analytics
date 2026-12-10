@@ -7,17 +7,21 @@ pieces ``wsgiref`` expects from an ``HTTPServer``: ``base_environ``,
 """
 
 import os
+import queue
 import socket
 import socketserver
 import stat
 import threading
+from concurrent.futures import Future
 from contextlib import contextmanager
 from datetime import date
-from typing import Dict, Iterable, Iterator, List, Optional
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tuple, TypeVar, cast
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
 from git_analytics.engine import CommitAnalyticsEngine
 from git_analytics.entities import AnalyticsResult
+
+T = TypeVar("T")
 
 
 class LockedEngine:
@@ -40,6 +44,106 @@ class LockedEngine:
             return self._engine.run(start_date=start_date, stop_date=stop_date)
 
 
+class AnalysisWorker:
+    """Single background thread that owns all engine execution.
+
+    HTTP handler threads enqueue callables and wait on futures, so the
+    accept loops and static assets stay responsive during a slow analysis
+    and engine calls serialize by construction (this thread is their only
+    caller; GitPython's ``Repo`` is not safe for concurrent iteration).
+    """
+
+    def __init__(self) -> None:
+        self._queue: "queue.Queue[Optional[Tuple[Callable[[], Any], Future[Any]]]]" = queue.Queue()
+        self._thread = threading.Thread(target=self._run, name="analysis-worker", daemon=True)
+        self._started = False
+
+    def start(self) -> None:
+        if not self._started:
+            self._started = True
+            self._thread.start()
+
+    def submit(self, work: Callable[[], T]) -> Future[T]:
+        future: Future[T] = Future()
+        self._queue.put((work, future))
+        return future
+
+    def stop(self) -> None:
+        if self._started:
+            self._queue.put(None)
+            self._thread.join()
+
+    def _run(self) -> None:
+        while True:
+            item = self._queue.get()
+            if item is None:
+                return
+            work, future = item
+            if not future.set_running_or_notify_cancel():
+                continue
+            try:
+                future.set_result(work())
+            except BaseException as exc:  # noqa: BLE001 - delivered to the waiter
+                future.set_exception(exc)
+
+
+class ExtensionStatsHolder:
+    """Thread-safe holder for asynchronously computed extension stats.
+
+    ``None`` means "not ready (or failed)" — payloads then simply omit the
+    ``extension_stats`` key, which every consumer treats as absence.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._value: Optional[Dict[str, Tuple[int, int]]] = None
+
+    def set(self, value: Dict[str, Tuple[int, int]]) -> None:
+        with self._lock:
+            self._value = value
+
+    def get(self) -> Optional[Dict[str, Tuple[int, int]]]:
+        with self._lock:
+            return self._value
+
+
+class QueuedEngine:
+    """``StatsEngine`` facade running the engine on an ``AnalysisWorker``.
+
+    Merges asynchronously computed ``extension_stats`` into the payload
+    once the holder has a value; the key is absent while pending. The
+    engine's own ``additional_data`` dict is never mutated.
+    """
+
+    def __init__(
+        self,
+        engine: CommitAnalyticsEngine,
+        worker: AnalysisWorker,
+        extension_stats: Optional[ExtensionStatsHolder] = None,
+    ) -> None:
+        self._engine = engine
+        self._worker = worker
+        self._extension_stats = extension_stats
+
+    def run(
+        self,
+        start_date: Optional[date] = None,
+        stop_date: Optional[date] = None,
+    ) -> Dict[str, AnalyticsResult]:
+        future = self._worker.submit(
+            lambda: self._engine.run(start_date=start_date, stop_date=stop_date)
+        )
+        result = future.result()
+        stats = self._extension_stats.get() if self._extension_stats is not None else None
+        if stats is not None:
+            merged = dict(result.get("additional_data") or {})
+            merged["extension_stats"] = stats
+            merged_result = dict(result)
+            merged_result["additional_data"] = cast(AnalyticsResult, merged)
+            result = merged_result
+        return result
+
+
 class QuietWSGIRequestHandler(WSGIRequestHandler):
     """Silence per-request logs.
 
@@ -52,8 +156,16 @@ class QuietWSGIRequestHandler(WSGIRequestHandler):
         pass
 
 
-class UnixWSGIServer(socketserver.UnixStreamServer):
+class ThreadingWSGIServer(socketserver.ThreadingMixIn, WSGIServer):
+    """Thread-per-request WSGI server (stdlib ``WSGIServer`` is serial)."""
+
+    daemon_threads = True
+
+
+class UnixWSGIServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     """``wsgiref``-compatible server on an ``AF_UNIX`` socket."""
+
+    daemon_threads = True
 
     def __init__(self, socket_path: str, app) -> None:
         super().__init__(socket_path, QuietWSGIRequestHandler)
@@ -108,8 +220,8 @@ def prepare_uds_path(path: str) -> None:
         probe.close()
 
 
-def create_tcp_server(app, host: str, port: int) -> WSGIServer:
-    return make_server(host, port, app, server_class=WSGIServer, handler_class=QuietWSGIRequestHandler)
+def create_tcp_server(app, host: str, port: int) -> ThreadingWSGIServer:
+    return make_server(host, port, app, server_class=ThreadingWSGIServer, handler_class=QuietWSGIRequestHandler)
 
 
 def create_uds_server(app, path: str) -> UnixWSGIServer:
