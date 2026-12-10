@@ -4,6 +4,7 @@ from datetime import datetime
 import falcon  # type: ignore
 
 from git_analytics.interfaces import StatsEngine
+from git_analytics.server import AnalysisUnavailable
 
 
 class GitAnalyticsResource:
@@ -23,7 +24,10 @@ class GitAnalyticsResource:
         except ValueError:
             raise falcon.HTTPBadRequest("Invalid date format", "Use YYYY-MM-DD")
 
-        data = self._engine.run(start_date=start_date, stop_date=stop_date)
+        try:
+            data = self._engine.run(start_date=start_date, stop_date=stop_date)
+        except AnalysisUnavailable as exc:
+            raise falcon.HTTPServiceUnavailable(description=str(exc)) from exc
         result = {key: dict(value) for key, value in data.items()}
 
         resp.media = result

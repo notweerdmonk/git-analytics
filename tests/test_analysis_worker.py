@@ -5,9 +5,11 @@ import socket
 import threading
 import time
 from concurrent.futures import CancelledError
+from types import SimpleNamespace
 from typing import Any, Dict, Optional
 
 import pytest
+from falcon import testing as falcon_testing  # type: ignore[import-untyped]
 
 from git_analytics.server import (
     AnalysisWorker,
@@ -178,6 +180,8 @@ def test_queued_engine_merges_extension_stats_once_ready(worker):
     holder.set({".py": (10, 2)})
     ready = queued.run()
     assert ready["additional_data"]["extension_stats"] == {".py": (10, 2)}
+    ready["additional_data"]["extension_stats"][".py"] = (99, 99)
+    assert queued.run()["additional_data"]["extension_stats"] == {".py": (10, 2)}
     # The engine's own additional_data dict is not mutated by the merge.
     assert "extension_stats" not in fake.result["additional_data"]
 
@@ -276,8 +280,111 @@ def test_uds_server_answers_after_blocked_analysis(worker, tmp_path):
         time.sleep(0.3)
         assert thread.is_alive()
 
+        # A concurrent request answers while the analysis is blocked:
+        # proves the listener is threaded (serial would stall here).
+        probe: Dict[str, str] = {}
+        probe_thread = threading.Thread(target=lambda: probe.update(body=get("/nope")))
+        probe_thread.start()
+        probe_thread.join(timeout=5)
+        assert not probe_thread.is_alive()
+        assert "404" in probe["body"]
+
         gate.set()
         thread.join(timeout=10)
 
     assert "200" in results["body"]
     assert "additional_data" in results["body"]
+
+
+def test_stop_abandons_a_blocked_job_after_the_join_timeout(monkeypatch):
+    monkeypatch.setattr(AnalysisWorker, "_STOP_JOIN_TIMEOUT", 0.1)
+    gate = threading.Event()
+    started = threading.Event()
+
+    def occupy() -> bool:
+        started.set()
+        return gate.wait(10)
+
+    w = AnalysisWorker()
+    w.start()
+    w.submit(occupy)
+    assert started.wait(5)
+
+    began = time.perf_counter()
+    w.stop()
+    assert time.perf_counter() - began < 2
+    assert w._thread.is_alive()  # abandoned, still blocked in the job
+
+    gate.set()
+    w._thread.join(timeout=5)
+    assert not w._thread.is_alive()
+
+
+def test_statistics_returns_503_when_the_worker_is_stopped():
+    w = AnalysisWorker()
+    w.start()
+    w.stop()
+    queued = QueuedEngine(FakeEngine(), w)  # type: ignore[arg-type]
+
+    resp = falcon_testing.TestClient(create_web_app(queued)).simulate_get("/api/statistics")
+
+    assert resp.status_code == 503
+
+
+def test_run_server_keeps_extension_stats_off_the_engine_queue(monkeypatch, tmp_path):
+    from contextlib import contextmanager
+
+    from git_analytics import main as main_module
+
+    created: list = []
+    real_thread = threading.Thread
+
+    class RecordingThread(real_thread):  # type: ignore[misc]
+        def __init__(self, *args, **kwargs):
+            created.append(kwargs.get("name"))
+            super().__init__(*args, **kwargs)
+
+    submitted: list = []
+
+    class FakeWorker:
+        def start(self) -> None:
+            pass
+
+        def stop(self) -> None:
+            pass
+
+        def submit(self, fn):
+            submitted.append(fn)
+            raise AssertionError("extension stats must not use the engine queue")
+
+    class FakeServer:
+        server_address = ("127.0.0.1", 8765)
+
+    holder_box: list = []
+
+    class FakeHolder(ExtensionStatsHolder):
+        def __init__(self) -> None:
+            super().__init__()
+            holder_box.append(self)
+
+    monkeypatch.setattr(main_module.threading, "Thread", RecordingThread)
+    monkeypatch.setattr(main_module, "AnalysisWorker", FakeWorker)
+    monkeypatch.setattr(main_module, "ExtensionStatsHolder", FakeHolder)
+    monkeypatch.setattr(main_module, "build_engine", lambda path: FakeEngine())
+    monkeypatch.setattr(main_module, "create_tcp_server", lambda app, host, port: FakeServer())
+    monkeypatch.setattr(main_module, "create_web_app", lambda engine: object())
+    monkeypatch.setattr(main_module, "create_json_app", lambda engine: object())
+
+    @contextmanager
+    def fake_running(servers):
+        yield servers
+
+    monkeypatch.setattr(main_module, "running_servers", fake_running)
+    monkeypatch.setattr(main_module, "_wait_for_stop", lambda: None)
+
+    args = SimpleNamespace(
+        repo=str(tmp_path), uds=str(tmp_path / "s.sock"), no_uds=True, host="127.0.0.1", port=0
+    )
+    assert main_module.run_server(args) in (0, None)
+    assert "extension-stats" in created
+    assert submitted == []

@@ -24,6 +24,10 @@ from git_analytics.entities import AnalyticsResult
 T = TypeVar("T")
 
 
+class AnalysisUnavailable(RuntimeError):
+    """The worker cannot accept work (stopped or queue full)."""
+
+
 class LockedEngine:
     """Serialize ``run()`` calls from concurrent listeners.
 
@@ -52,11 +56,11 @@ class AnalysisWorker:
     and engine calls serialize by construction (this thread is their only
     caller; GitPython's ``Repo`` is not safe for concurrent iteration).
 
-    The queue is bounded: ``submit`` raises ``RuntimeError`` when full or
-    after ``stop()``, never blocking or orphaning a waiter. ``stop()``
-    cancels everything still queued (a running job finishes, or is
-    abandoned as a daemon after the join timeout) so shutdown and error
-    exits cannot hang on stale backlog.
+    The queue is bounded: ``submit`` raises when full or after ``stop()``,
+    never blocking or orphaning a waiter. ``stop()`` cancels everything it
+    can dequeue (a job the worker takes concurrently may still run to
+    completion, or be abandoned as a daemon after the join timeout) so
+    shutdown and error exits cannot hang on stale backlog.
     """
 
     _QUEUE_MAXSIZE = 64
@@ -69,46 +73,60 @@ class AnalysisWorker:
         self._thread = threading.Thread(target=self._run, name="analysis-worker", daemon=True)
         self._lock = threading.Lock()
         self._state = "new"  # new -> running -> stopped
+        self._stop_complete = threading.Event()
 
     def start(self) -> None:
         with self._lock:
             if self._state == "stopped":
-                raise RuntimeError("analysis worker is stopped")
+                raise RuntimeError(
+                    "analysis worker is stopped"
+                )
             if self._state == "running":
                 return
             self._state = "running"
-        self._thread.start()
+            self._thread.start()
 
     def submit(self, work: Callable[[], T]) -> Future[T]:
         with self._lock:
             if self._state == "stopped":
-                raise RuntimeError("analysis worker is stopped")
+                raise AnalysisUnavailable("analysis worker is stopped")
             future: Future[T] = Future()
             try:
                 self._queue.put_nowait((work, future))
             except queue.Full:
-                raise RuntimeError("analysis queue is full") from None
+                raise AnalysisUnavailable("analysis queue is full") from None
             return future
 
     def stop(self) -> None:
         with self._lock:
             if self._state == "stopped":
-                return
-            self._state = "stopped"
-            was_started = self._thread.is_alive()
-        while True:
-            try:
-                item = self._queue.get_nowait()
-            except queue.Empty:
-                break
-            if item is not None:
-                item[1].cancel()
+                already_stopping = True
+                was_started = False
+            else:
+                already_stopping = False
+                self._state = "stopped"
+                was_started = self._thread.is_alive()
+        if already_stopping:
+            # A concurrent stop owns the drain/join; wait for it so
+            # "stopped" always means clean.
+            self._stop_complete.wait()
+            return
         try:
-            self._queue.put_nowait(None)
-        except queue.Full:  # pragma: no cover - drained above; belt and braces
-            pass
-        if was_started:
-            self._thread.join(timeout=self._STOP_JOIN_TIMEOUT)
+            while True:
+                try:
+                    item = self._queue.get_nowait()
+                except queue.Empty:
+                    break
+                if item is not None:
+                    item[1].cancel()
+            try:
+                self._queue.put_nowait(None)
+            except queue.Full:  # pragma: no cover - drained above; belt and braces
+                pass
+            if was_started:
+                self._thread.join(timeout=self._STOP_JOIN_TIMEOUT)
+        finally:
+            self._stop_complete.set()
 
     def _run(self) -> None:
         while True:
