@@ -3,7 +3,7 @@ from datetime import date
 from typing import Any, Dict, Optional
 
 import pytest
-from textual.widgets import ContentSwitcher, ListView
+from textual.widgets import ContentSwitcher, ListView, Static
 
 from git_analytics.client import HttpStatsProvider, ProviderError
 from git_analytics.endpoints import Endpoint
@@ -91,14 +91,17 @@ async def test_supported_sizes_show_the_dashboard(size):
 async def test_footer_shows_connection_type_and_uri():
     app = GitAnalyticsApp(ENDPOINT, FakeProvider())
 
-    async with app.run_test(size=(120, 40)) as pilot:
+    # 160 wide (not the 120 minimum): at minimum width the legend takes
+    # 117/120 columns and the endpoint collapses to "…" (see the bounded
+    # width test below) — full text is only expected where it fits.
+    async with app.run_test(size=(160, 48)) as pilot:
         await settle(app, pilot)
 
         assert len(app.query("#endpoint")) == 0
         endpoint = app.query_one("#footer-endpoint")
         assert str(endpoint.content) == f"TCP {ENDPOINT.display()}"
         assert "right" in str(endpoint.styles.text_align)
-        assert endpoint.region.x + endpoint.region.width == 120
+        assert endpoint.region.x + endpoint.region.width == 160
 
 
 @pytest.mark.asyncio
@@ -334,7 +337,13 @@ async def test_footer_endpoint_width_is_bounded_at_minimum_size():
 
         endpoint = app.query_one("#footer-endpoint")
         assert endpoint.region.width <= 60
-        assert str(endpoint.content).endswith("…")
+        # Post-layout re-crop (on_mount call_after_refresh): the label is
+        # ellipsized against its allocated width (the legend leaves it
+        # ~12 cells at minimum width), never a stale compose-time crop
+        # whose ellipsis sits off-screen until the first resize.
+        content = str(endpoint.content)
+        assert content.endswith("…")
+        assert len(content) <= endpoint.region.width
 
 
 @pytest.mark.asyncio
@@ -354,7 +363,8 @@ async def test_footer_endpoint_with_brackets_renders_literally():
     endpoint = Endpoint("uds", path="/tmp/repo[red]evil.sock")
     app = GitAnalyticsApp(endpoint, FakeProvider())
 
-    async with app.run_test(size=(120, 40)) as pilot:
+    # 160 wide: at the 120 minimum the label collapses to "…" (legend wins).
+    async with app.run_test(size=(160, 48)) as pilot:
         await settle(app, pilot)
 
         assert "[red]evil" in str(app.query_one("#footer-endpoint").render())
@@ -364,3 +374,92 @@ def test_range_expanded_is_false_before_mount():
     app = GitAnalyticsApp(ENDPOINT, FakeProvider())
 
     assert app._range_expanded() is False
+
+
+@pytest.mark.asyncio
+async def test_footer_legend_shows_digits_letters_and_keys():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await settle(app, pilot)
+
+        legend = app.query_one("#footer-legend", Static)
+        rendered = legend.render()
+        plain = str(rendered)
+        for token in (
+            "1/O Overview",
+            "2/A Authors",
+            "3/L LOC",
+            "4/C Commits",
+            "r Range",
+            "R Reload",
+            "? Help",
+            "s Sidebar",
+            "^P Palette",
+            "q Quit",
+        ):
+            assert token in plain
+        # No truncation splice (the stock Footer's overflow separator).
+        assert "▏" not in plain
+
+        # Static.render() returns a textual Content visual: plain text via
+        # str(), styled ranges via its spans (rich Style or str).
+        spans = getattr(rendered, "spans", None) or rendered._spans  # noqa: SLF001
+        styled = {(plain[span.start : span.end]): str(span.style) for span in spans}
+        for token in ("1/O", "2/A", "3/L", "4/C"):
+            assert token in styled
+            assert "bold" in styled[token]
+            # Rich renders the pinned hex as rgb(255,166,43) in str(Style).
+            assert "#ffa62b" in styled[token] or "255,166,43" in styled[token]
+
+
+@pytest.mark.asyncio
+async def test_footer_legend_is_complete_at_minimum_size():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot)
+
+        legend = app.query_one("#footer-legend", Static)
+        plain = str(legend.render())
+        # Nothing dropped at the minimum size, even though the endpoint
+        # label is squeezed to the remaining columns.
+        assert "^P Palette" in plain
+        assert "q Quit" in plain
+        assert legend.region.width >= len(plain)
+
+        endpoint = app.query_one("#footer-endpoint")
+        assert endpoint.region.x + endpoint.region.width == 120
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [(120, 40), (160, 48)])
+async def test_range_dropdown_bottom_border_is_fully_rendered(size):
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=size) as pilot:
+        await settle(app, pilot)
+
+        await pilot.press("r")
+        await pilot.pause()
+        await pilot.pause()
+
+        overlay = app.query_one("SelectOverlay")
+        assert overlay.region.bottom <= size[1]
+
+        strips = app.screen._compositor.render_strips()
+        bottom_row = strips[overlay.region.y + overlay.region.height - 1].text
+        assert "╰" in bottom_row
+        assert "╯" in bottom_row
+
+        screen_text = "\n".join(strip.text for strip in strips)
+        for label in (
+            "Last week",
+            "Last 2 weeks",
+            "Last month",
+            "Last 3 months",
+            "Last 6 months",
+            "Last year",
+            "All the time",
+        ):
+            assert label in screen_text

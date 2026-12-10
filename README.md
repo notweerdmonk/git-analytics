@@ -50,6 +50,15 @@ terminal UI with `--connect http://127.0.0.1:8000` (TCP works everywhere).
 | `?` | help |
 | `q` / `Ctrl+C` | quit |
 
+The bottom legend mirrors these shortcuts: each view shows its digit and
+letter mnemonics together (for example `1/O Overview`), with the key tokens
+in bold, plus `r Range`, `R Reload`, `? Help`, `s Sidebar`, `^P Palette`
+(the command palette), and `q Quit`. The connected endpoint
+(`TCP http://…` or `UDS unix://…`) is shown at the right of the same row;
+on narrow terminals it yields first — ellipsized, and collapsed to a bare
+`…` at the 120-column minimum (the full endpoint is also in the `?` help
+screen).
+
 The terminal UI needs a terminal of at least 120x40; smaller windows show a
 notice instead of the dashboard.
 

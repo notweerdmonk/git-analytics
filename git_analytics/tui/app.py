@@ -8,6 +8,8 @@ from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
 from rich.markup import escape
+from rich.style import Style
+from rich.text import Text
 from textual import events, work
 from textual.actions import SkipAction
 from textual.app import App, ComposeResult
@@ -17,7 +19,6 @@ from textual.screen import ModalScreen
 from textual.widgets import (
     ContentSwitcher,
     DataTable,
-    Footer,
     Label,
     ListItem,
     ListView,
@@ -51,6 +52,54 @@ VIEWS: Tuple[Tuple[str, str], ...] = (
     ("loc", "Lines of code"),
     ("commits", "Commits"),
 )
+
+# Custom footer legend (Q22) replaces textual's stock Footer widget, which
+# truncated its item list at supported widths (the endpoint label claimed
+# half the row) and spliced the "^P Palette" hint against "Reload" with no
+# gap. Key color is textual-dark's $footer-key-foreground, resolved on a
+# FooterKey child as bold #ffa62b; the app never switches themes, so the hex
+# is pinned here (IMPLEMENTATION_PLAN §17.2). Descriptions use a muted gray
+# (#adb5bd) close to the stock footer's description tone.
+_FOOTER_KEY_STYLE = Style(color="#ffa62b", bold=True)
+_FOOTER_DESC_STYLE = Style(color="#adb5bd")
+
+# Non-view legend items: (key display, label). "^P" is textual's default
+# command-palette binding; the hint stays (hand-rendered now that the stock
+# Footer, which used to supply it, is gone — the binding itself is unchanged).
+_FOOTER_EXTRA_ITEMS: Tuple[Tuple[str, str], ...] = (
+    ("r", "Range"),
+    ("R", "Reload"),
+    ("?", "Help"),
+    ("s", "Sidebar"),
+    ("^P", "Palette"),
+    ("q", "Quit"),
+)
+
+# Legend-only label abbreviations: "Lines of code" would push the legend
+# past the 120-column minimum once the Stats item joins at the Branch-1
+# rebase (128 cells measured); the sidebar/help keep the full name.
+_FOOTER_LABEL_OVERRIDES = {"loc": "LOC"}
+
+
+def _footer_legend_text() -> Text:
+    """One-line footer legend: ``{digit}/{letter}`` view mnemonics + app keys.
+
+    The letter is the view key's initial, uppercased — it matches the
+    uppercase mnemonic bindings (`O`/`A`/`L`/`C`, and `T` once the Stats
+    view exists). Digits stay as the primary shortcut display.
+    """
+    items = [
+        (f"{index + 1}/{key[0].upper()}", _FOOTER_LABEL_OVERRIDES.get(key, label))
+        for index, (key, label) in enumerate(VIEWS)
+    ]
+    items += list(_FOOTER_EXTRA_ITEMS)
+    legend = Text()
+    for position, (keys, label) in enumerate(items):
+        if position:
+            legend.append("  ")
+        legend.append(keys, style=_FOOTER_KEY_STYLE)
+        legend.append(f" {label}", style=_FOOTER_DESC_STYLE)
+    return legend
 
 HELP_TEXT = """\
 Views
@@ -207,13 +256,19 @@ class GitAnalyticsApp(App[None]):
                     id="views",
                 )
         with Horizontal(id="footer-row"):
-            yield Footer()
+            yield Static(_footer_legend_text(), id="footer-legend")
             yield Static(self._footer_endpoint_text(), id="footer-endpoint")
         yield TooSmall(id="too-small")
 
     def on_mount(self) -> None:
         self.query_one("#sidebar", ListView).index = 0
         self.watch(self.query_one("#range", Select), "expanded", self._on_range_expanded_changed, init=False)
+        # The endpoint label was composed before layout (width unknown, so
+        # the half-screen fallback budget was baked in); re-crop it against
+        # its real allocated width once the first refresh settles.
+        self.call_after_refresh(
+            lambda: self.query_one("#footer-endpoint", Static).update(self._footer_endpoint_text())
+        )
         self._render_or_load()
 
     def _on_range_expanded_changed(self, old: bool, new: bool) -> None:
@@ -565,11 +620,24 @@ class GitAnalyticsApp(App[None]):
 
     def _footer_endpoint_text(self) -> str:
         text = f"{self.endpoint.kind.upper()} {self.endpoint.display()}"
-        # The label gets at most half the footer row (see TCSS); crop long
-        # socket paths with an ellipsis instead of wrapping out of the row.
-        budget = max(self.size.width // 2 - 2, 8)
-        if len(text) > budget:
-            text = text[: budget - 1] + "…"
+        # The label shares the row with the (shrink-to-fit) footer legend;
+        # crop against the label's own allocated width (size.width already
+        # excludes padding), ellipsizing long socket paths instead of
+        # wrapping out of the row. Before mount the width is unknown — fall
+        # back to half the screen; on_mount re-crops after layout. A laid-out
+        # label squeezed to zero content cells (region wide enough for
+        # padding only) collapses to a bare ellipsis, as does a 1-cell slot.
+        try:
+            endpoint = self.query_one("#footer-endpoint", Static)
+            width = endpoint.size.width
+            laid_out = endpoint.region.width > 0
+        except Exception:  # noqa: BLE001 - invoked before mount
+            width, laid_out = 0, False
+        available = width if laid_out else max(self.size.width // 2, 8)
+        if available <= 1:
+            return "…"
+        if len(text) > available:
+            text = text[: available - 1] + "…"
         return escape(text)
 
     def _show_payload(self, payload: Dict[str, Any]) -> None:

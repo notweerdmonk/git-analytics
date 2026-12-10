@@ -22,6 +22,13 @@ Screen {
     width: 24;
 }
 
+/* The overlay inherits textual's defaults (no rule existed here), under
+   which its bottom border renders as half-block glyphs (a crushed line,
+   read as clipped). Pin the same round border the sidebar/cards use. */
+SelectOverlay {
+    border: round #495057;
+}
+
 #body {
     height: 1fr;
 }
@@ -79,23 +86,21 @@ ListItem.-highlight {
     color: #adb5bd;
 }
 
-Footer {
-    height: 1;
-    background: #212529;
-    color: #adb5bd;
-}
-
 #footer-row {
     height: 1;
 }
 
-#footer-row Footer {
-    width: 1fr;
-    dock: none;
+/* Custom legend (Q22): shrink-to-fit so it never truncates; the endpoint
+   label (1fr) absorbs whatever width remains and ellipsizes. */
+#footer-legend {
+    width: auto;
+    height: 1;
+    padding: 0 1;
+    background: #212529;
 }
 
 #footer-endpoint {
-    width: 50%;
+    width: 1fr;
     height: 1;
     padding: 0 1;
     color: #adb5bd;
