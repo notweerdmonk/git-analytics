@@ -39,7 +39,8 @@ terminal UI with `--connect http://127.0.0.1:8000` (TCP works everywhere).
 |---|---|
 | `1`-`4`, `O` `A` `L` `C` | Overview / Authors / Lines of code / Commits |
 | `j` `k`, arrows | move in the sidebar, menus, dropdowns, and tables (like the arrow keys) |
-| `Ctrl+D` / `Ctrl+U` | page down / up |
+| `Ctrl+D` / `Ctrl+U` | page down / up in the focused widget |
+| `Shift+J` / `Shift+K`, `PgDn` / `PgUp` | scroll the current pane |
 | `Tab` / `Shift+Tab` | cycle panes (sidebar / content) |
 | `Space` / `l`, `Ctrl+Space` / `h` | next / previous item in the current pane |
 | `r` | focus the range selector and open its menu |

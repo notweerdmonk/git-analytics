@@ -99,6 +99,7 @@ Footer {
     height: 1;
     padding: 0 1;
     color: #adb5bd;
+    text-align: right;
 }
 
 #too-small {

@@ -61,7 +61,8 @@ Views
 
 Navigation
   j k, arrows      move in the sidebar, menus, tables, and dropdowns
-  ctrl+d / ctrl+u  page down / up
+  ctrl+d / ctrl+u  page down / up in the focused widget
+  shift+j / shift+k, pgdn / pgup  scroll the current pane
   tab / shift+tab  cycle panes (sidebar / content)
   space / l        next item in the current pane
   ctrl+space / h   previous item in the current pane
@@ -84,12 +85,23 @@ _MENU_GATED_ACTIONS = frozenset(
     {
         "quit", "show_view", "focus_range", "reload", "help",
         "toggle_sidebar", "focus_sidebar", "cycle_pane", "focus_in_pane",
+        "scroll_pane_down", "scroll_pane_up", "scroll_pane_page_down", "scroll_pane_page_up",
     }
 )
 
 # Vim-style keys mapped to the Textual actions the arrow/page keys trigger.
 # The first candidate that exists (and does not raise SkipAction) wins, so
 # cursor widgets use cursor_* and scrollables fall back to scroll_*.
+# Pane-scroll keys (shift+j/k, pgdn/pgup) act on the pane containing
+# focus: the sidebar pages its list (visible only when it overflows),
+# the content pane scrolls the active view.
+PANE_SCROLL_ACTIONS: Dict[str, Dict[str, Tuple[str, ...]]] = {
+    "J": {"sidebar": ("page_down",), "content": ("scroll_down",)},
+    "K": {"sidebar": ("page_up",), "content": ("scroll_up",)},
+    "pagedown": {"sidebar": ("page_down",), "content": ("page_down",)},
+    "pageup": {"sidebar": ("page_up",), "content": ("page_up",)},
+}
+
 NAV_ACTIONS: Dict[str, Tuple[str, ...]] = {
     "j": ("cursor_down", "scroll_down"),
     "k": ("cursor_up", "scroll_up"),
@@ -146,6 +158,10 @@ class GitAnalyticsApp(App[None]):
         Binding("l", "focus_in_pane(1)", "", priority=True, show=False),
         Binding("space", "focus_in_pane(1)", "", priority=True, show=False),
         Binding("ctrl+space", "focus_in_pane(-1)", "", priority=True, show=False),
+        Binding("J", "scroll_pane_down", "", priority=True, show=False),
+        Binding("K", "scroll_pane_up", "", priority=True, show=False),
+        Binding("pagedown", "scroll_pane_page_down", "", priority=True, show=False),
+        Binding("pageup", "scroll_pane_page_up", "", priority=True, show=False),
         Binding("tab", "cycle_pane(1)", "Next pane", priority=True, show=False),
         Binding("shift+tab", "cycle_pane(-1)", "Previous pane", priority=True, show=False),
     ]
@@ -270,6 +286,38 @@ class GitAnalyticsApp(App[None]):
         if not self._nav("k"):
             raise SkipAction
 
+    def action_scroll_pane_down(self) -> None:
+        if not self._scroll_pane("J"):
+            raise SkipAction
+
+    def action_scroll_pane_up(self) -> None:
+        if not self._scroll_pane("K"):
+            raise SkipAction
+
+    def action_scroll_pane_page_down(self) -> None:
+        if not self._scroll_pane("pagedown"):
+            raise SkipAction
+
+    def action_scroll_pane_page_up(self) -> None:
+        if not self._scroll_pane("pageup"):
+            raise SkipAction
+
+    def _scroll_pane(self, key: str) -> bool:
+        """Scroll/page the pane containing focus (see PANE_SCROLL_ACTIONS)."""
+        if isinstance(self.screen, HelpScreen):
+            return False
+        focused = self.focused
+        if focused is None:
+            return False
+        sidebar = self.query_one("#sidebar", ListView)
+        if focused is sidebar or sidebar in focused.ancestors:
+            return self._run_actions(sidebar, PANE_SCROLL_ACTIONS[key]["sidebar"])
+        content = self.query_one("#content", Vertical)
+        if focused is content or content in focused.ancestors:
+            view = self.query_one(f"#view-{self.active_view}", BaseView)
+            return self._run_actions(view, PANE_SCROLL_ACTIONS[key]["content"])
+        return False
+
     def action_nav_page_down(self) -> None:
         if not self._nav("ctrl+d"):
             raise SkipAction
@@ -287,10 +335,13 @@ class GitAnalyticsApp(App[None]):
         return None
 
     def _dispatch_nav(self, target: Any, key: str) -> bool:
+        return self._run_actions(target, NAV_ACTIONS.get(key, ()))
+
+    def _run_actions(self, target: Any, actions: Tuple[str, ...]) -> bool:
         # Direct calls (not run_action): every current target's actions are
         # synchronous. If a future target had an async action, switch to
         # run_action and await it here.
-        for action in NAV_ACTIONS.get(key, ()):
+        for action in actions:
             method = getattr(target, f"action_{action}", None)
             if method is None:
                 continue

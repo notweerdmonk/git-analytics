@@ -95,7 +95,9 @@ async def test_footer_shows_connection_type_and_uri():
         await settle(app, pilot)
 
         assert len(app.query("#endpoint")) == 0
-        assert str(app.query_one("#footer-endpoint").content) == f"TCP {ENDPOINT.display()}"
+        endpoint = app.query_one("#footer-endpoint")
+        assert str(endpoint.content) == f"TCP {ENDPOINT.display()}"
+        assert "right" in str(endpoint.styles.text_align)
 
 
 @pytest.mark.asyncio

@@ -629,3 +629,88 @@ async def test_reselecting_the_current_view_keeps_focus_in_place():
         await pilot.pause()
 
         assert app.focused is table
+
+
+class TwoRowProvider:
+    def fetch(self, start, stop):
+        return dict(
+            PAYLOAD,
+            authors_statistics={
+                "authors": {
+                    "Ann": {"commits": 3, "insertions": 100, "deletions": 10},
+                    "Bob": {"commits": 1, "insertions": 20, "deletions": 40},
+                }
+            },
+        )
+
+
+@pytest.mark.asyncio
+async def test_shift_jk_and_page_keys_scroll_the_pane_not_the_cursor():
+    app = GitAnalyticsApp(ENDPOINT, TwoRowProvider())
+
+    async def until(predicate) -> bool:
+        for _ in range(40):
+            await pilot.pause()
+            if predicate():
+                return True
+        return predicate()
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        await pilot.press("2")
+        await pilot.pause()
+        await pilot.pause()
+
+        view = app.query_one("#view-authors", AuthorsView)
+        table = view.query_one("#contributions-table", DataTable)
+        table.focus()
+        await pilot.pause()
+
+        # Park the cursor mid-table, then return the view to the top so
+        # pane scrolling has room to move.
+        await pilot.press("j")
+        await pilot.pause()
+        assert tuple(table.cursor_coordinate) == (1, 0)
+        view.scroll_home(animate=False)
+        await pilot.pause()
+        assert view.scroll_y == 0
+
+        await pilot.press("J")
+        assert await until(lambda: view.scroll_y > 0)
+        after_j = view.scroll_y
+        assert tuple(table.cursor_coordinate) == (1, 0)
+
+        await pilot.press("pagedown")
+        assert await until(lambda: view.scroll_y > after_j)
+        after_page = view.scroll_y
+        assert tuple(table.cursor_coordinate) == (1, 0)
+
+        await pilot.press("K")
+        assert await until(lambda: view.scroll_y < after_page)
+        after_k = view.scroll_y
+
+        await pilot.press("pageup")
+        assert await until(lambda: view.scroll_y < after_k)
+
+
+@pytest.mark.asyncio
+async def test_sidebar_page_keys_are_noops_when_the_list_fits():
+    app = GitAnalyticsApp(ENDPOINT, FakeProvider())
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        sidebar = app.query_one("#sidebar", ListView)
+        sidebar.focus()
+        await pilot.pause()
+        index_before = sidebar.index
+
+        await pilot.press("J")
+        await pilot.pause()
+        await pilot.press("pagedown")
+        await pilot.pause()
+
+        assert sidebar.index == index_before
